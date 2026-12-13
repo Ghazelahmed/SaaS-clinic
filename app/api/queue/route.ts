@@ -38,7 +38,9 @@ export async function POST(req: Request) {
       departmentId: String(b.departmentId ?? ''),
       doctorId: b.doctorId ? String(b.doctorId) : null,
       patientName: String(b.patientName ?? ''),
-      patientPhone: String(b.patientPhone ?? ''),
+      patientIdNumber: String(b.patientIdNumber ?? ''),
+      patientAge: b.patientAge ?? '',
+      patientPhone: b.patientPhone ? String(b.patientPhone) : null,
       priority: b.priority === 'urgent' ? 'urgent' : 'normal',
     });
     return NextResponse.json({ ticket }, { status: 201, headers: noStore });

@@ -19,7 +19,7 @@ interface Appt {
   id: string;
   doctor_id: string;
   patient_name: string;
-  patient_phone: string;
+  patient_phone: string | null;
   status: 'scheduled' | 'checked_in' | 'in_consultation' | 'completed' | 'canceled' | 'no_show';
   starts_at: string;
   services: { name: string } | null;
@@ -74,8 +74,8 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
   const [toast, setToast] = useState<string | null>(null);
 
   const [wName, setWName] = useState('');
-  const [wCountry, setWCountry] = useState('+213');
-  const [wPhone, setWPhone] = useState('');
+  const [wId, setWId] = useState('');
+  const [wAge, setWAge] = useState('');
   const [wDept, setWDept] = useState('');
   const [wDoctor, setWDoctor] = useState('');
   const [wPriority, setWPriority] = useState<'normal' | 'urgent'>('normal');
@@ -160,16 +160,16 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
   async function issueTicket(e: React.FormEvent) {
     e.preventDefault();
     if (!signedIn) return;
-    const phone = wCountry + wPhone.replace(/\D/g, '').replace(/^0+/, '');
     setBusy(true);
     try {
       const { ticket } = await api<{ ticket: TicketPrint & { created_at: string } }>('/api/queue', {
         method: 'POST',
-        body: { clinic: slug, departmentId: wDept, doctorId: wDoctor || null, patientName: wName, patientPhone: phone, priority: wPriority },
+        body: { clinic: slug, departmentId: wDept, doctorId: wDoctor || null, patientName: wName, patientIdNumber: wId, patientAge: wAge, priority: wPriority },
       });
       setPrinting(ticket);
       setWName('');
-      setWPhone('');
+      setWId('');
+      setWAge('');
       setWPriority('normal');
       await refresh();
     } catch {
@@ -260,11 +260,9 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
           <form onSubmit={issueTicket} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="flex items-center gap-2 font-semibold"><Users size={16} className="text-brand" /> {t('rec.walkin')}</h2>
             <input required placeholder={t('rec.patientName')} value={wName} onChange={(e) => setWName(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-            <div className="flex gap-2">
-              <select value={wCountry} onChange={(e) => setWCountry(e.target.value)} dir="ltr" className="rounded-lg border border-slate-200 px-2 py-2 text-sm">
-                <option value="+213">+213</option><option value="+33">+33</option><option value="+216">+216</option><option value="+212">+212</option><option value="+1">+1</option>
-              </select>
-              <input required inputMode="tel" placeholder={t('rec.phone')} value={wPhone} onChange={(e) => setWPhone(e.target.value)} className="tabular w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            <div className="grid grid-cols-2 gap-2">
+              <input required placeholder="ID number" maxLength={20} value={wId} onChange={(e) => setWId(e.target.value.toUpperCase())} className="tabular rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+              <input required type="number" min={0} max={120} placeholder="Age" value={wAge} onChange={(e) => setWAge(e.target.value)} className="tabular rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <select value={wDept} onChange={(e) => { setWDept(e.target.value); setWDoctor(''); }} className="rounded-lg border border-slate-200 px-2 py-2 text-sm">

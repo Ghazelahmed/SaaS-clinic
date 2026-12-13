@@ -3,7 +3,8 @@ import 'server-only';
 import { db } from './supabase';
 import { dispatch } from './notify';
 import { estimateWaitMinutes } from './slots';
-import { todayIn } from './time';
+import { todayIn, weekdayOf } from './time';
+import { pickDoctor, worksOn } from './queue-assign';
 import { BookingError } from './bookings';
 
 export const AVG_CONSULT_MINUTES = 15; // used for "est. wait" until live durations are measured
@@ -18,32 +19,74 @@ async function clinicOrThrow(clinicId: string) {
   return data;
 }
 
-/** Issues a walk-in or triage ticket with the next number for the department today. */
+const ACTIVE_FOR_DOCTOR = ['waiting', 'called', 'in_consultation'] as const;
+
+/** On-duty doctors in a department today, with how many patients each holds right now. */
+async function dutyLoad(clinicId: string, departmentId: string, day: string) {
+  const [{ data: doctors }, { data: absent }] = await Promise.all([
+    db().from('doctors').select('id, full_name, working_hours').eq('clinic_id', clinicId).eq('department_id', departmentId).eq('active', true),
+    db().from('doctor_absences').select('doctor_id').eq('clinic_id', clinicId).eq('absence_date', day),
+  ]);
+  const weekday = weekdayOf(day);
+  const absentIds = new Set((absent ?? []).map((a) => a.doctor_id));
+  const onDuty = (doctors ?? []).filter((d) => !absentIds.has(d.id) && worksOn(d.working_hours, weekday));
+  if (onDuty.length === 0) return [];
+  const { data: held, error } = await db()
+    .from('queue_tickets').select('doctor_id')
+    .eq('clinic_id', clinicId).eq('issued_on', day)
+    .in('doctor_id', onDuty.map((d) => d.id))
+    .in('status', [...ACTIVE_FOR_DOCTOR]);
+  if (error) throw error;
+  const count = new Map<string, number>();
+  for (const h of held ?? []) if (h.doctor_id) count.set(h.doctor_id, (count.get(h.doctor_id) ?? 0) + 1);
+  return onDuty.map((d) => ({ id: d.id, name: d.full_name, held: count.get(d.id) ?? 0 }));
+}
+
+/**
+ * Issues a walk-in ticket. No phone number is needed: name, ID number and age are enough.
+ * With no doctor chosen, the ticket goes to the on-duty doctor holding the fewest patients.
+ * If nobody is on duty, any doctor in the department takes it.
+ */
 export async function issueWalkInTicket(input: {
   clinicId: string;
   departmentId: string;
   doctorId?: string | null;
   patientName: string;
-  patientPhone: string;
+  patientIdNumber: string;
+  patientAge: number | string;
+  patientPhone?: string | null;
   priority: 'normal' | 'urgent';
 }) {
-  if (!input.patientName.trim()) throw new BookingError('invalid', 'Patient name is required');
-  const normalizedPhone = normalizePhone(input.patientPhone);
-  if (!normalizedPhone) throw new BookingError('invalid', 'Phone must be a valid number');
-  input.patientPhone = normalizedPhone;
+  const name = input.patientName.trim();
+  if (name.length < 2 || name.length > 80) throw new BookingError('invalid', 'Enter the patient name (2 to 80 characters)');
+  const idNumber = input.patientIdNumber.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{4,20}$/.test(idNumber)) throw new BookingError('invalid', 'Enter the ID number (4 to 20 letters or digits)');
+  const age = Number(input.patientAge);
+  if (!Number.isInteger(age) || age < 0 || age > 120) throw new BookingError('invalid', 'Enter a valid age (0 to 120)');
+  let phone: string | null = null;
+  if (input.patientPhone && input.patientPhone.trim()) {
+    phone = normalizePhone(input.patientPhone);
+    if (!phone) throw new BookingError('invalid', 'The phone number is not valid. Leave it empty if the patient has none.');
+  }
 
   const clinic = await clinicOrThrow(input.clinicId);
   const { data: dept } = await db().from('departments').select('id, name, code').eq('id', input.departmentId).eq('clinic_id', input.clinicId).single();
   if (!dept) throw new BookingError('not_found', 'Department not found');
 
-  let doctorName: string | null = null;
+  const day = todayIn(clinic.timezone);
+  const available = await dutyLoad(clinic.id, dept.id, day);
+  let doctor: { id: string; name: string; held: number } | null = null;
   if (input.doctorId) {
-    const { data: doc } = await db().from('doctors').select('full_name, department_id').eq('id', input.doctorId).eq('clinic_id', input.clinicId).single();
-    if (!doc || doc.department_id !== dept.id) throw new BookingError('invalid', 'Doctor is not in this department');
-    doctorName = doc.full_name;
+    doctor = available.find((d) => d.id === input.doctorId) ?? null;
+    if (!doctor) {
+      const { data: doc } = await db().from('doctors').select('full_name, department_id').eq('id', input.doctorId).eq('clinic_id', input.clinicId).maybeSingle();
+      if (!doc || doc.department_id !== dept.id) throw new BookingError('invalid', 'Doctor is not in this department');
+      throw new BookingError('invalid', `${doc.full_name} is not on duty today. Choose another doctor or leave it to the next free one.`);
+    }
+  } else {
+    doctor = pickDoctor(available);
   }
 
-  const day = todayIn(clinic.timezone);
   const { data: seq, error: seqErr } = await db().rpc('issue_queue_number', { p_department: dept.id, p_day: day });
   if (seqErr) throw seqErr;
   const n = Number(seq);
@@ -64,12 +107,14 @@ export async function issueWalkInTicket(input: {
     .insert({
       clinic_id: input.clinicId,
       department_id: dept.id,
-      doctor_id: input.doctorId ?? null,
+      doctor_id: doctor?.id ?? null,
       issued_on: day,
       sequence_no: n,
       queue_code: queueCode,
-      patient_name: input.patientName.trim(),
-      patient_phone: input.patientPhone,
+      patient_name: name,
+      patient_phone: phone,
+      patient_id_number: idNumber,
+      patient_age: age,
       priority: input.priority,
       status: 'waiting',
       estimated_wait_minutes: estimateWaitMinutes(ahead, AVG_CONSULT_MINUTES),
@@ -82,7 +127,8 @@ export async function issueWalkInTicket(input: {
     ...ticket,
     clinicName: clinic.name,
     departmentName: dept.name,
-    doctorName,
+    doctorName: doctor?.name ?? null,
+    assignedAutomatically: !input.doctorId,
     peopleAhead: ahead,
   };
 }
@@ -117,12 +163,14 @@ export async function callNextForDoctor(clinicId: string, doctorId: string) {
     .single();
   if (error) throw error;
 
-  await dispatch({
-    clinicId,
-    template: 'your_turn',
-    phone: called.patient_phone,
-    text: `Hi ${called.patient_name}, please come to ${doctor.room ?? 'the consultation room'} with ${doctor.full_name}. Your number is ${called.queue_code}.`,
-  });
+  if (called.patient_phone) {
+    await dispatch({
+      clinicId,
+      template: 'your_turn',
+      phone: called.patient_phone,
+      text: `Hi ${called.patient_name}, please come to ${doctor.room ?? 'the consultation room'} with ${doctor.full_name}. Your number is ${called.queue_code}.`,
+    });
+  }
 
   return { ...called, doctorName: doctor.full_name, room: doctor.room };
 }
@@ -152,10 +200,12 @@ export async function applyTicketAction(clinicId: string, ticketId: string, acti
     case 'complete':
       patch.status = 'completed';
       patch.completed_at = now;
+      patch.patient_id_number = null; // ID number is only needed while the patient is in the queue
       apptStatus = 'completed';
       break;
     case 'no_show':
       patch.status = 'no_show';
+      patch.patient_id_number = null;
       apptStatus = 'no_show';
       break;
   }

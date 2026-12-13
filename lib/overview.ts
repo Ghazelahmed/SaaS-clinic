@@ -137,6 +137,11 @@ export async function markAbsent(clinicId: string, raw: Record<string, unknown>)
     .select('id, absence_date, reason')
     .single();
   if (error) throw error;
+  // Patients still waiting for this doctor go back to the department pool, so another doctor can take them.
+  const { error: releaseError } = await db()
+    .from('queue_tickets').update({ doctor_id: null })
+    .eq('clinic_id', clinicId).eq('doctor_id', doctorId).eq('issued_on', date).eq('status', 'waiting');
+  if (releaseError) throw releaseError;
   return data;
 }
 
