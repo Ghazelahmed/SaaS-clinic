@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #0F766E;       /* Deep Medical Teal: primary */
+  --color-brand-soft: #CCFBF1;
+  --color-navy: #0F172A;        /* Slate Navy: sidebar and headers */
+  --color-canvas: #F8FAFC;      /* Warm off-white canvas */
+  --color-confirmed: #10B981;   /* Emerald: confirmed */
+  --color-waiting: #F59E0B;     /* Amber: waiting or delayed */
+  --color-urgent: #EF4444;      /* Rose: urgent or canceled */
+  --font-sans: Inter, "Plus Jakarta Sans", "Noto Sans Arabic", "Segoe UI Arabic", "Tahoma", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-navy);
+  font-family: var(--font-sans);
+}
+
+/* Queue numbers, timers and schedules must not jitter as digits change. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 80mm thermal receipt. Only the .thermal-print node is shown when printing. */
+.thermal-print {
+  width: 80mm;
+  max-width: 80mm;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #000;
+  background: #fff;
+}
+
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  .thermal-print,
+  .thermal-print * {
+    visibility: visible !important;
+  }
+  .thermal-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    box-shadow: none;
+    border: 0;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,84 @@
+import { NextResponse } from 'next/server';
+import { handleError, noStore } from '@/lib/http';
+import { db, getClinicBySlug } from '@/lib/supabase';
+import { cancelAppointment } from '@/lib/bookings';
+import { checkOtp } from '@/lib/otp';
+import { isWithinReplyWindow, REPLY_CUTOFF_HOURS } from '@/lib/wa-window';
+
+export const dynamic = 'force-dynamic';
+
+/** Embedded relations come back as arrays in the type, but each is one row. */
+function one<T>(v: T | T[] | null | undefined): T | undefined {
+  return Array.isArray(v) ? v[0] : (v ?? undefined);
+}
+
+/**
+ * Patients manage their own upcoming visits. Every call is verified with a code sent to the phone.
+ * action "list": upcoming visits for the phone.
+ * action "cancel": cancels one visit, only inside the same window as WhatsApp (visit day, until 3 hours before).
+ */
+export async function POST(req: Request) {
+  try {
+    const b = await req.json().catch(() => null);
+    if (!b) return NextResponse.json({ error: 'invalid' }, { status: 400, headers: noStore });
+
+    const clinic = await getClinicBySlug(String(b.clinic ?? ''));
+    if (!clinic) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
+
+    const phone = String(b.patientPhone ?? '');
+    if (!/^\+[1-9][0-9]{6,14}$/.test(phone)) {
+      return NextResponse.json({ error: 'invalid', message: 'Phone must be E.164' }, { status: 400, headers: noStore });
+    }
+
+    const otp = await checkOtp(String(b.otpToken ?? ''), phone, String(b.otpCode ?? ''));
+    if (otp === 'locked') {
+      return NextResponse.json({ error: 'otp_locked', message: 'Too many wrong codes. Request a new code.' }, { status: 429, headers: noStore });
+    }
+    if (otp === 'wrong') {
+      return NextResponse.json({ error: 'otp_invalid', message: 'Code is wrong or expired' }, { status: 401, headers: noStore });
+    }
+
+    const now = new Date();
+    if (b.action === 'list') {
+      const { data, error } = await db()
+        .from('appointments')
+        .select('id, starts_at, services(name), doctors(full_name)')
+        .eq('clinic_id', clinic.id)
+        .eq('patient_phone', phone)
+        .eq('status', 'scheduled')
+        .gte('starts_at', now.toISOString())
+        .order('starts_at')
+        .limit(20);
+      if (error) throw error;
+      const visits = (data ?? []).map((a) => ({
+        id: a.id,
+        startsAt: a.starts_at,
+        service: one(a.services as unknown as { name: string } | { name: string }[] | null)?.name ?? '',
+        doctor: one(a.doctors as unknown as { full_name: string } | { full_name: string }[] | null)?.full_name ?? '',
+        cancelable: isWithinReplyWindow(new Date(a.starts_at), now, clinic.timezone),
+      }));
+      return NextResponse.json({ visits, cutoffHours: REPLY_CUTOFF_HOURS }, { headers: noStore });
+    }
+
+    if (b.action === 'cancel') {
+      const id = String(b.appointmentId ?? '');
+      const { data: appt, error } = await db()
+        .from('appointments').select('id, starts_at, status')
+        .eq('id', id).eq('clinic_id', clinic.id).eq('patient_phone', phone).maybeSingle();
+      if (error) throw error;
+      if (!appt) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
+      if (!isWithinReplyWindow(new Date(appt.starts_at), now, clinic.timezone)) {
+        return NextResponse.json(
+          { error: 'too_late', message: 'You can cancel only on the day of the visit, up to 3 hours before it. Please call the clinic.' },
+          { status: 409, headers: noStore },
+        );
+      }
+      const { offered } = await cancelAppointment(clinic.id, id);
+      return NextResponse.json({ canceled: true, offered }, { headers: noStore });
+    }
+
+    return NextResponse.json({ error: 'invalid', message: 'Unknown action' }, { status: 400, headers: noStore });
+  } catch (e) {
+    return handleError(e);
+  }
+}
