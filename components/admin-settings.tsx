@@ -107,13 +107,13 @@ export default function AdminSettings({ slug }: { slug: string }) {
   }
 
   if (!settings) {
-    return <main className="p-8 text-slate-500">{error ?? <><Loader2 className="inline animate-spin" size={16} /> Loading settings…</>}</main>;
+    return <div className="p-8 text-slate-500">{error ?? <><Loader2 className="inline animate-spin" size={16} /> Loading settings…</>}</div>;
   }
 
   const s = settings;
 
   return (
-    <main className="mx-auto max-w-3xl space-y-5 p-6">
+    <div className="mx-auto max-w-3xl space-y-5 p-6 md:p-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-brand">Admin</p>
@@ -163,6 +163,6 @@ export default function AdminSettings({ slug }: { slug: string }) {
       </Card>
 
       {status === 'error' && <p className="text-sm text-rose-700">Save failed. Your changes are still on screen; try again.</p>}
-    </main>
+    </div>
   );
 }

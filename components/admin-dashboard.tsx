@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { StaffSignIn } from './staff-sign-in';
 import { readSession, staffFetch } from '@/lib/staff-session';
 
@@ -113,11 +112,11 @@ export function AdminDashboard({ slug }: { slug: string }) {
   const tz = data?.range.timezone;
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-6">
+    <div className="mx-auto max-w-6xl space-y-6 p-6 md:p-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-brand">Admin</p>
-          <h1 className="text-2xl font-semibold text-navy">Dashboard</h1>
+          <h1 className="text-2xl font-semibold text-navy">Visits and payments</h1>
           <p className="mt-1 text-sm text-slate-500">Visits, money and payments for the chosen dates.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -125,7 +124,6 @@ export function AdminDashboard({ slug }: { slug: string }) {
           <label className="space-y-1 text-sm">To <input type="date" className={input} value={to} onChange={(e) => setTo(e.target.value)} /></label>
           <button onClick={load} className="rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">Show</button>
           <button onClick={downloadCsv} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700">Download CSV</button>
-          <Link href="/admin/clinic" className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700">Back to admin</Link>
         </div>
       </header>
 
@@ -216,7 +214,7 @@ export function AdminDashboard({ slug }: { slug: string }) {
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }
 

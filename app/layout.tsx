@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { LOCALE_DIR } from '@/lib/i18n/messages';
 import { LOCALE_COOKIE, resolveLocale } from '@/lib/i18n/resolve';
 import { LocaleProvider } from '@/components/i18n-provider';
+import { AdminBar } from '@/components/admin-bar';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={locale} dir={LOCALE_DIR[locale]}>
       <body className="min-h-screen antialiased">
-        <LocaleProvider initial={locale}>{children}</LocaleProvider>
+        <LocaleProvider initial={locale}>{children}<AdminBar /></LocaleProvider>
       </body>
     </html>
   );

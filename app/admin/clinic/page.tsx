@@ -1,9 +1,11 @@
 import { AdminClinic } from '@/components/admin-clinic';
+import { AdminShell } from '@/components/admin-shell';
 
 export const dynamic = 'force-dynamic';
 
-/** Owners and admins manage the clinic profile, staff logins, doctors, services and working hours here. */
+/** Clinic profile, staff accounts, departments, doctors and services. */
 export default async function AdminClinicPage({ searchParams }: { searchParams: Promise<{ clinic?: string }> }) {
   const { clinic } = await searchParams;
-  return <AdminClinic slug={clinic ?? 'atlas-polyclinic'} />;
+  const slug = clinic ?? 'atlas-polyclinic';
+  return <AdminShell active="clinic" slug={slug}><AdminClinic slug={slug} /></AdminShell>;
 }

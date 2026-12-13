@@ -1,11 +1,10 @@
 import AdminSettings from '@/components/admin-settings';
+import { AdminShell } from '@/components/admin-shell';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminSettingsPage({ searchParams }: { searchParams: Promise<{ clinic?: string }> }) {
   const { clinic } = await searchParams;
-  if (!clinic) {
-    return <p className="p-8 text-slate-600">Add <code>?clinic=your-clinic-slug</code> to the address.</p>;
-  }
-  return <AdminSettings slug={clinic} />;
+  const slug = clinic ?? 'atlas-polyclinic';
+  return <AdminShell active="settings" slug={slug}><AdminSettings slug={slug} /></AdminShell>;
 }

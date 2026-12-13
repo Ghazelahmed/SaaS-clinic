@@ -32,7 +32,7 @@ export function AdminClinic({ slug }: { slug: string }) {
   return (
     <div className="mx-auto max-w-5xl space-y-8 p-6">
       <nav className="flex gap-3 text-sm">
-        <Link href="/admin/dashboard" className={ghost}>Dashboard and payments</Link>
+        <Link href="/admin/visits" className={ghost}>Visits and payments</Link>
       </nav>
       <ClinicProfile slug={slug} />
       <StaffAccounts slug={slug} />

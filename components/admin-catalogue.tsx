@@ -93,7 +93,7 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
   if (!signedIn) return <StaffSignIn title="Admin sign-in" onSignedIn={() => setSignedIn(true)} />;
 
   return (
-    <main className="mx-auto max-w-5xl space-y-8 p-6">
+    <div className="mx-auto max-w-5xl space-y-8 p-6 md:p-8">
       <header>
         <p className="text-xs uppercase tracking-[0.2em] text-brand">Admin</p>
         <h1 className="text-2xl font-semibold text-navy">Departments, doctors, services and working hours</h1>
@@ -143,7 +143,7 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
       )}
 
       <PatientDeletion slug={slug} onResult={(text) => setMsg({ kind: 'ok', text })} onError={(text) => setMsg({ kind: 'err', text })} />
-    </main>
+    </div>
   );
 }
 
