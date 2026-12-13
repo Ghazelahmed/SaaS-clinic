@@ -1,4 +1,5 @@
 'use client';
+import { normalizePhone } from '@/lib/phone';
 
 import { useState } from 'react';
 import LocaleSwitcher from './locale-switcher';
@@ -24,7 +25,7 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const cleanPhone = () => phone.replace(/[\s-]/g, '');
+  const cleanPhone = () => normalizePhone(phone) ?? phone;
 
   async function post(path: string, body: unknown) {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);

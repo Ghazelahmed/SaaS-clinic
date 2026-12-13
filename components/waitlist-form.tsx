@@ -1,4 +1,5 @@
 'use client';
+import { normalizePhone } from '@/lib/phone';
 
 import { useEffect, useState } from 'react';
 import { useI18n } from './i18n-provider';
@@ -39,7 +40,7 @@ export default function WaitlistForm({ clinicSlug }: { clinicSlug: string }) {
       .catch(() => setMsg('error'));
   }, [clinicSlug]);
 
-  const cleanPhone = () => phone.replace(/[\s-]/g, '');
+  const cleanPhone = () => normalizePhone(phone) ?? phone;
 
   async function sendCode(e: React.FormEvent) {
     e.preventDefault();

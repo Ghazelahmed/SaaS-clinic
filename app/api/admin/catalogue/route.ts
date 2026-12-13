@@ -2,26 +2,30 @@ import { NextResponse } from 'next/server';
 import { getClinicBySlug } from '@/lib/supabase';
 import { handleError, noStore } from '@/lib/http';
 import { requireStaff, MANAGERS } from '@/lib/auth';
-import { CatalogueError, listCatalogue, saveDoctor, saveService } from '@/lib/catalogue-admin';
+import {
+  CatalogueError, listCatalogue, saveDoctor, saveService, saveDepartment,
+  removeDoctor, removeService, removeDepartment,
+} from '@/lib/catalogue-admin';
 
 export const dynamic = 'force-dynamic';
 
-const bad = (message: string) => NextResponse.json({ error: 'invalid', message }, { status: 400, headers: noStore });
+const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: noStore });
+const bad = (message: string) => json({ error: 'invalid', message }, 400);
 
-/** Doctors, services and departments for the admin catalogue screen. Owners and admins only. */
+/** Departments, doctors and services for the admin catalogue screen. Owners and admins only. */
 export async function GET(req: Request) {
   const denied = await requireStaff(req, MANAGERS);
   if (denied) return denied;
   try {
     const clinic = await getClinicBySlug(new URL(req.url).searchParams.get('clinic') ?? '');
-    if (!clinic) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
-    return NextResponse.json(await listCatalogue(clinic.id), { headers: noStore });
+    if (!clinic) return json({ error: 'not_found' }, 404);
+    return json(await listCatalogue(clinic.id));
   } catch (e) {
     return handleError(e);
   }
 }
 
-/** Create (no id) or update (with id) a doctor or service. */
+/** Create (no id) or update (with id) a department, doctor or service. */
 export async function POST(req: Request) {
   return save(req, false);
 }
@@ -38,15 +42,38 @@ async function save(req: Request, isUpdate: boolean) {
     if (!b || typeof b.values !== 'object' || b.values === null) return bad('Missing values');
     if (isUpdate && typeof b.id !== 'string') return bad('Missing id');
     const clinic = await getClinicBySlug(String(b.clinic ?? ''));
-    if (!clinic) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
+    if (!clinic) return json({ error: 'not_found' }, 404);
 
     const id = isUpdate ? String(b.id) : null;
     const row =
+      b.kind === 'department' ? await saveDepartment(clinic.id, id, b.values) :
       b.kind === 'doctor' ? await saveDoctor(clinic.id, id, b.values) :
       b.kind === 'service' ? await saveService(clinic.id, id, b.values) :
       null;
     if (!row) return bad('Unknown kind');
-    return NextResponse.json({ row }, { status: isUpdate ? 200 : 201, headers: noStore });
+    return json({ row }, isUpdate ? 200 : 201);
+  } catch (e) {
+    if (e instanceof CatalogueError) return bad(e.message);
+    return handleError(e);
+  }
+}
+
+/** Deletes a department, doctor or service. Doctors and services with visits are deactivated instead. */
+export async function DELETE(req: Request) {
+  const denied = await requireStaff(req, MANAGERS);
+  if (denied) return denied;
+  try {
+    const b = await req.json().catch(() => null);
+    if (!b || typeof b.id !== 'string') return bad('Missing id');
+    const clinic = await getClinicBySlug(String(b.clinic ?? ''));
+    if (!clinic) return json({ error: 'not_found' }, 404);
+    const result =
+      b.kind === 'department' ? await removeDepartment(clinic.id, b.id) :
+      b.kind === 'doctor' ? await removeDoctor(clinic.id, b.id) :
+      b.kind === 'service' ? await removeService(clinic.id, b.id) :
+      null;
+    if (!result) return bad('Unknown kind');
+    return json(result);
   } catch (e) {
     if (e instanceof CatalogueError) return bad(e.message);
     return handleError(e);

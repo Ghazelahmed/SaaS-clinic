@@ -1,3 +1,4 @@
+import { normalizePhone } from '@/lib/phone';
 import 'server-only';
 import { db } from './supabase';
 import { dispatch } from './notify';
@@ -27,7 +28,9 @@ export async function issueWalkInTicket(input: {
   priority: 'normal' | 'urgent';
 }) {
   if (!input.patientName.trim()) throw new BookingError('invalid', 'Patient name is required');
-  if (!/^\+[1-9][0-9]{6,14}$/.test(input.patientPhone)) throw new BookingError('invalid', 'Phone must be E.164');
+  const normalizedPhone = normalizePhone(input.patientPhone);
+  if (!normalizedPhone) throw new BookingError('invalid', 'Phone must be a valid number');
+  input.patientPhone = normalizedPhone;
 
   const clinic = await clinicOrThrow(input.clinicId);
   const { data: dept } = await db().from('departments').select('id, name, code').eq('id', input.departmentId).eq('clinic_id', input.clinicId).single();

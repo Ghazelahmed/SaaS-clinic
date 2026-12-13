@@ -73,6 +73,7 @@ export interface DoctorInput {
   slot_minutes: number;
   active: boolean;
   working_hours: Record<string, Ranges>;
+  speciality: string | null;
 }
 
 export function checkDoctor(v: Record<string, unknown>): Result<DoctorInput> {
@@ -87,9 +88,10 @@ export function checkDoctor(v: Record<string, unknown>): Result<DoctorInput> {
     ? workingHoursFromTexts(v.working_hours_text.map((x) => String(x ?? '')))
     : ((v.working_hours && typeof v.working_hours === 'object') ? { ok: true as const, value: v.working_hours as Record<string, Ranges> } : { ok: true as const, value: {} });
   if (!hours.ok) return hours;
+  const speciality = typeof v.speciality === 'string' && v.speciality.trim() ? v.speciality.trim().slice(0, 80) : null;
   return {
     ok: true,
-    value: { full_name: name.value, room, department_id: deptId, slot_minutes: slot.value, active: v.active !== false, working_hours: hours.value },
+    value: { full_name: name.value, room, department_id: deptId, slot_minutes: slot.value, active: v.active !== false, working_hours: hours.value, speciality },
   };
 }
 
@@ -119,4 +121,15 @@ export function checkService(v: Record<string, unknown>): Result<ServiceInput> {
       price_cents: Math.round(price * 100), currency, active: v.active !== false,
     },
   };
+}
+
+export interface DepartmentInput { name: string; code: string }
+
+/** A department needs a name and a single letter. The letter prefixes queue numbers, such as D-014. */
+export function checkDepartment(v: Record<string, unknown>): Result<DepartmentInput> {
+  const name = text(v.name, 2, 60, 'Name');
+  if (!name.ok) return name;
+  const code = typeof v.code === 'string' ? v.code.trim().toUpperCase() : '';
+  if (!/^[A-Z]$/.test(code)) return { ok: false, error: 'The code must be one letter, A to Z. It prefixes queue numbers.' };
+  return { ok: true, value: { name: name.value, code } };
 }

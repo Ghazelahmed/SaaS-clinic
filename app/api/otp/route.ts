@@ -1,3 +1,4 @@
+import { normalizePhone } from '@/lib/phone';
 import { NextResponse } from 'next/server';
 import { issueOtp, showCodeOnScreen } from '@/lib/otp';
 import { handleError, noStore } from '@/lib/http';
@@ -26,8 +27,8 @@ function clientIp(req: Request): string {
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const phone = String(body.phone ?? '');
-    if (!/^\+[1-9][0-9]{6,14}$/.test(phone)) {
+    const phone = normalizePhone(String(body.phone ?? ''));
+    if (!phone) {
       return NextResponse.json({ error: 'invalid', message: 'Phone must be E.164' }, { status: 400, headers: noStore });
     }
 

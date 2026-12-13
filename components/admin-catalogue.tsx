@@ -5,10 +5,10 @@ import { StaffSignIn } from './staff-sign-in';
 import { readSession, staffFetch } from '@/lib/staff-session';
 import { DAY_LABELS, textsFromWorkingHours, type Ranges } from '@/lib/catalogue';
 
-interface Dept { id: string; name: string }
+interface Dept { id: string; name: string; code: string }
 interface Doctor {
   id: string; full_name: string; room: string | null; department_id: string;
-  slot_minutes: number; active: boolean; working_hours: Record<string, Ranges>;
+  slot_minutes: number; active: boolean; working_hours: Record<string, Ranges>; speciality: string | null;
 }
 interface Service {
   id: string; name: string; department_id: string; duration_minutes: number;
@@ -16,12 +16,16 @@ interface Service {
 }
 interface Catalogue { departments: Dept[]; doctors: Doctor[]; services: Service[] }
 
-type Save = (kind: 'doctor' | 'service', id: string | null, values: Record<string, unknown>) => Promise<boolean>;
+type Kind = 'department' | 'doctor' | 'service';
+type Save = (kind: Kind, id: string | null, values: Record<string, unknown>) => Promise<boolean>;
+type Remove = (kind: Kind, id: string, label: string) => Promise<boolean>;
 
 const input = 'w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm';
 const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm';
+const submitBtn = 'rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-60';
+const deleteBtn = 'rounded-xl border border-rose-300 px-3 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50';
 
-/** Admin screen for doctors, services and working hours. Owners and admins only. English only for now. */
+/** Admin screen for departments, doctors, services and working hours. Owners and admins only. English only for now. */
 export default function AdminCatalogue({ slug }: { slug: string }) {
   const [signedIn, setSignedIn] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -64,6 +68,27 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
     }
   };
 
+  const remove: Remove = async (kind, id, label) => {
+    if (!window.confirm(`Delete ${label}? If it has visits, it is deactivated instead so the history is kept.`)) return false;
+    setMsg(null);
+    try {
+      const r = await staffFetch('/api/admin/catalogue', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clinic: slug, kind, id }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg({ kind: 'err', text: j.message ?? 'Delete failed' }); return false; }
+      setMsg({ kind: 'ok', text: j.message ?? 'Deleted' });
+      await load();
+      return true;
+    } catch (e) {
+      if (e instanceof Error && e.message === 'signed_out') setSignedIn(false);
+      else setMsg({ kind: 'err', text: 'Delete failed. Check your connection and try again.' });
+      return false;
+    }
+  };
+
   if (!checked) return null;
   if (!signedIn) return <StaffSignIn title="Admin sign-in" onSignedIn={() => setSignedIn(true)} />;
 
@@ -71,7 +96,7 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
     <main className="mx-auto max-w-5xl space-y-8 p-6">
       <header>
         <p className="text-xs uppercase tracking-[0.2em] text-brand">Admin</p>
-        <h1 className="text-2xl font-semibold text-navy">Doctors, services and working hours</h1>
+        <h1 className="text-2xl font-semibold text-navy">Departments, doctors, services and working hours</h1>
         <p className="mt-1 text-sm text-slate-500">
           Hours use 24-hour time, for example 09:00-13:00, 14:00-18:00. Leave a day empty when the doctor does not work.
           Changes apply to new bookings straight away.
@@ -89,19 +114,30 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
       {data && (
         <>
           <section className="space-y-4">
+            <h2 className="text-lg font-semibold">Departments and categories</h2>
+            <p className="text-sm text-slate-500">
+              A department groups doctors and services, for example Dentistry or Cardiology. The letter is used as the prefix of queue numbers (D-014).
+            </p>
+            {data.departments.map((d) => (
+              <DepartmentRow key={d.id} dept={d} onSave={save} onRemove={remove} />
+            ))}
+            <DepartmentRow dept={null} onSave={save} onRemove={remove} />
+          </section>
+
+          <section className="space-y-4">
             <h2 className="text-lg font-semibold">Doctors</h2>
             {data.doctors.map((d) => (
-              <DoctorCard key={d.id} doctor={d} departments={data.departments} onSave={save} />
+              <DoctorCard key={d.id} doctor={d} departments={data.departments} onSave={save} onRemove={remove} />
             ))}
-            <DoctorCard doctor={null} departments={data.departments} onSave={save} />
+            <DoctorCard doctor={null} departments={data.departments} onSave={save} onRemove={remove} />
           </section>
 
           <section className="space-y-4">
             <h2 className="text-lg font-semibold">Services</h2>
             {data.services.map((s) => (
-              <ServiceCard key={s.id} service={s} departments={data.departments} onSave={save} />
+              <ServiceCard key={s.id} service={s} departments={data.departments} onSave={save} onRemove={remove} />
             ))}
-            <ServiceCard service={null} departments={data.departments} onSave={save} />
+            <ServiceCard service={null} departments={data.departments} onSave={save} onRemove={remove} />
           </section>
         </>
       )}
@@ -111,11 +147,41 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
   );
 }
 
-function DoctorCard({ doctor, departments, onSave }: {
-  doctor: Doctor | null; departments: Dept[]; onSave: Save;
+function DepartmentRow({ dept, onSave, onRemove }: { dept: Dept | null; onSave: Save; onRemove: Remove }) {
+  const [name, setName] = useState(dept?.name ?? '');
+  const [code, setCode] = useState(dept?.code ?? '');
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    const ok = await onSave('department', dept?.id ?? null, { name, code });
+    setSaving(false);
+    if (ok && !dept) { setName(''); setCode(''); }
+  }
+
+  return (
+    <form onSubmit={submit} className={card + ' grid items-end gap-3 md:grid-cols-[1fr_8rem_auto_auto]'}>
+      <label className="space-y-1 text-sm">{dept ? 'Department' : 'New department'}
+        <input className={input} required minLength={2} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="space-y-1 text-sm">Queue letter
+        <input className={input} required maxLength={1} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+      </label>
+      <button disabled={saving} className={submitBtn}>{saving ? 'Saving…' : dept ? 'Save' : 'Add department'}</button>
+      {dept && (
+        <button type="button" className={deleteBtn} onClick={() => onRemove('department', dept.id, `the department ${dept.name}`)}>Delete</button>
+      )}
+    </form>
+  );
+}
+
+function DoctorCard({ doctor, departments, onSave, onRemove }: {
+  doctor: Doctor | null; departments: Dept[]; onSave: Save; onRemove: Remove;
 }) {
   const [name, setName] = useState(doctor?.full_name ?? '');
   const [room, setRoom] = useState(doctor?.room ?? '');
+  const [speciality, setSpeciality] = useState(doctor?.speciality ?? '');
   const [dept, setDept] = useState(doctor?.department_id ?? departments[0]?.id ?? '');
   const [slot, setSlot] = useState(String(doctor?.slot_minutes ?? 15));
   const [active, setActive] = useState(doctor?.active ?? true);
@@ -126,10 +192,10 @@ function DoctorCard({ doctor, departments, onSave }: {
     e.preventDefault();
     setSaving(true);
     const ok = await onSave('doctor', doctor?.id ?? null, {
-      full_name: name, room, department_id: dept, slot_minutes: Number(slot), active, working_hours_text: hours,
+      full_name: name, room, speciality, department_id: dept, slot_minutes: Number(slot), active, working_hours_text: hours,
     });
     setSaving(false);
-    if (ok && !doctor) { setName(''); setRoom(''); setHours(textsFromWorkingHours(null)); }
+    if (ok && !doctor) { setName(''); setRoom(''); setSpeciality(''); setHours(textsFromWorkingHours(null)); }
   }
 
   return (
@@ -143,6 +209,9 @@ function DoctorCard({ doctor, departments, onSave }: {
       <div className="grid gap-3 md:grid-cols-4">
         <label className="space-y-1 text-sm md:col-span-2">Name
           <input className={input} required minLength={2} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-sm">Speciality
+          <input className={input} maxLength={80} placeholder="e.g. Orthodontics" value={speciality} onChange={(e) => setSpeciality(e.target.value)} />
         </label>
         <label className="space-y-1 text-sm">Room
           <input className={input} value={room} onChange={(e) => setRoom(e.target.value)} />
@@ -169,15 +238,20 @@ function DoctorCard({ doctor, departments, onSave }: {
           </label>
         ))}
       </div>
-      <button disabled={saving} className="mt-4 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
-        {saving ? 'Saving…' : doctor ? 'Save doctor' : 'Add doctor'}
-      </button>
+      <div className="mt-4 flex gap-2">
+        <button disabled={saving} className={submitBtn}>
+          {saving ? 'Saving…' : doctor ? 'Save doctor' : 'Add doctor'}
+        </button>
+        {doctor && (
+          <button type="button" className={deleteBtn} onClick={() => onRemove('doctor', doctor.id, doctor.full_name)}>Delete</button>
+        )}
+      </div>
     </form>
   );
 }
 
-function ServiceCard({ service, departments, onSave }: {
-  service: Service | null; departments: Dept[]; onSave: Save;
+function ServiceCard({ service, departments, onSave, onRemove }: {
+  service: Service | null; departments: Dept[]; onSave: Save; onRemove: Remove;
 }) {
   const [name, setName] = useState(service?.name ?? '');
   const [dept, setDept] = useState(service?.department_id ?? departments[0]?.id ?? '');
@@ -224,9 +298,14 @@ function ServiceCard({ service, departments, onSave }: {
           <input className={input} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} />
         </label>
       </div>
-      <button disabled={saving} className="mt-4 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
-        {saving ? 'Saving…' : service ? 'Save service' : 'Add service'}
-      </button>
+      <div className="mt-4 flex gap-2">
+        <button disabled={saving} className={submitBtn}>
+          {saving ? 'Saving…' : service ? 'Save service' : 'Add service'}
+        </button>
+        {service && (
+          <button type="button" className={deleteBtn} onClick={() => onRemove('service', service.id, service.name)}>Delete</button>
+        )}
+      </div>
     </form>
   );
 }
@@ -246,7 +325,7 @@ function PatientDeletion({ slug, onResult, onError }: {
       const r = await staffFetch('/api/admin/patients/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clinic: slug, phone: phone.replace(/[\s-]/g, ''), confirm }),
+        body: JSON.stringify({ clinic: slug, phone, confirm }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { onError(j.message ?? 'Could not delete the data.'); return; }
@@ -267,8 +346,8 @@ function PatientDeletion({ slug, onResult, onError }: {
         Visit records stay for the clinic's history. Refused while the patient has upcoming visits.
       </p>
       <form onSubmit={submit} className="mt-3 grid gap-3 md:grid-cols-3">
-        <label className="space-y-1 text-sm">Patient phone (with country code)
-          <input className={input} required inputMode="tel" placeholder="+213 555 123 456" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <label className="space-y-1 text-sm">Patient phone
+          <input className={input} required inputMode="tel" placeholder="0555 12 34 56 or +213 555 123 456" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </label>
         <label className="space-y-1 text-sm">Type DELETE to confirm
           <input className={input} required value={confirm} onChange={(e) => setConfirm(e.target.value)} />

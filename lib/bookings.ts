@@ -1,3 +1,4 @@
+import { normalizePhone } from '@/lib/phone';
 import 'server-only';
 import { db } from './supabase';
 import { computeSlots, type WorkingHours } from './slots';
@@ -86,7 +87,9 @@ function formatWhen(iso: string, tz: string): string {
 export async function createBooking(input: NewBooking) {
   if (!isValidDateString(input.date)) throw new BookingError('invalid', 'Invalid date');
   if (!input.patientName.trim()) throw new BookingError('invalid', 'Patient name is required');
-  if (!/^\+[1-9][0-9]{6,14}$/.test(input.patientPhone)) throw new BookingError('invalid', 'Phone must be E.164, e.g. +213550000000');
+  const normalizedPhone = normalizePhone(input.patientPhone);
+  if (!normalizedPhone) throw new BookingError('invalid', 'Phone must be a valid number, e.g. +213 555 123 456');
+  input.patientPhone = normalizedPhone;
 
   const { data: clinic } = await db().from('clinics').select('id, timezone, name, settings').eq('id', input.clinicId).single();
   if (!clinic) throw new BookingError('not_found', 'Clinic not found');

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { StaffSignIn } from './staff-sign-in';
 import AdminCatalogue from './admin-catalogue';
 import { readSession, staffFetch } from '@/lib/staff-session';
@@ -14,11 +15,12 @@ const ghost = 'rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate
 
 /** Parses the JSON error message from a failed request. */
 async function errorText(r: Response, fallback: string) {
+  if (r.status === 403) return 'This account is not an owner or admin of this clinic.';
   const j = await r.json().catch(() => ({}));
   return typeof j.message === 'string' ? j.message : fallback;
 }
 
-/** One gate for the whole admin page: sign in once, then show clinic profile, staff and catalogue. */
+/** One gate for the whole admin page: sign in once, then show the clinic profile, staff and catalogue. */
 export function AdminClinic({ slug }: { slug: string }) {
   const [checked, setChecked] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
@@ -29,6 +31,9 @@ export function AdminClinic({ slug }: { slug: string }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 p-6">
+      <nav className="flex gap-3 text-sm">
+        <Link href="/admin/dashboard" className={ghost}>Dashboard and payments</Link>
+      </nav>
       <ClinicProfile slug={slug} />
       <StaffAccounts slug={slug} />
       <AdminCatalogue slug={slug} />
@@ -65,7 +70,9 @@ function ClinicProfile({ slug }: { slug: string }) {
         body: JSON.stringify({ clinic: slug, values: { name, logo_url: logo, phone } }),
       });
       if (!r.ok) { setMsg({ kind: 'err', text: await errorText(r, 'Save failed') }); return; }
-      setMsg({ kind: 'ok', text: 'Clinic profile saved. The booking and TV pages show the new name and logo after a refresh.' });
+      const j = await r.json();
+      setPhone(j.phone ?? '');
+      setMsg({ kind: 'ok', text: 'Clinic details saved. The booking and TV pages show the new name and logo after a refresh.' });
     } catch {
       setMsg({ kind: 'err', text: 'Save failed. Check your connection and try again.' });
     } finally {
@@ -73,27 +80,54 @@ function ClinicProfile({ slug }: { slug: string }) {
     }
   };
 
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true); setMsg(null);
+    try {
+      const form = new FormData();
+      form.append('clinic', slug);
+      form.append('file', file);
+      const r = await staffFetch('/api/admin/clinic-logo', { method: 'POST', body: form });
+      if (!r.ok) { setMsg({ kind: 'err', text: await errorText(r, 'Upload failed') }); return; }
+      const j = await r.json();
+      setLogo(j.logo_url);
+      setMsg({ kind: 'ok', text: 'Logo uploaded and saved.' });
+    } catch {
+      setMsg({ kind: 'err', text: 'Upload failed. Check your connection and try again.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className={card}>
-      <h2 className="text-lg font-semibold text-navy">Clinic name and logo</h2>
+      <h2 className="text-lg font-semibold text-navy">Clinic name, logo and phone</h2>
       <form onSubmit={save} className="mt-4 grid gap-4 md:grid-cols-2">
         <label className="space-y-1 text-sm">
           <span className="text-slate-600">Clinic name</span>
           <input className={input} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} required />
         </label>
         <label className="space-y-1 text-sm">
-          <span className="text-slate-600">Phone (international format)</span>
-          <input className={input} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+213555123456" />
+          <span className="text-slate-600">Phone (any format, for example 0555 12 34 56)</span>
+          <input className={input} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0555 12 34 56" />
         </label>
-        <label className="space-y-1 text-sm md:col-span-2">
-          <span className="text-slate-600">Logo web address (https://…), empty for none</span>
-          <input className={input} value={logo} onChange={(e) => setLogo(e.target.value)} placeholder="https://example.com/logo.png" />
-        </label>
+        <div className="space-y-2 text-sm md:col-span-2">
+          <span className="text-slate-600">Logo</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
+              onChange={(e) => upload(e.target.files?.[0])} className="text-sm" />
+            <span className="text-xs text-slate-500">PNG, JPG or WebP, 2 MB at most</span>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-slate-600">Or paste a web address (https://…), empty for none</span>
+            <input className={input} value={logo} onChange={(e) => setLogo(e.target.value)} placeholder="https://example.com/logo.png" />
+          </label>
+        </div>
         {logo.startsWith('https://') && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={logo} alt="Logo preview" className="h-16 w-auto justify-self-start rounded border border-slate-200 bg-white p-1" />
         )}
-        <div className="md:col-span-2 flex items-center gap-3">
+        <div className="flex items-center gap-3 md:col-span-2">
           <button className={button} disabled={busy}>Save clinic details</button>
           {msg && <span className={msg.kind === 'ok' ? 'text-sm text-emerald-700' : 'text-sm text-rose-700'}>{msg.text}</span>}
         </div>
@@ -102,20 +136,21 @@ function ClinicProfile({ slug }: { slug: string }) {
   );
 }
 
-/* ---------- Staff accounts ---------- */
+/* ---------- Staff: people, roles, logins ---------- */
 
-interface Staff { user_id: string; email: string; role: string; doctor_id: string | null }
+interface Staff { id: string; has_login: boolean; email: string | null; full_name: string | null; role: string; doctor_id: string | null }
 interface Doctor { id: string; full_name: string }
-const ROLE_LABEL: Record<string, string> = {
-  owner: 'Owner', admin: 'Admin', receptionist: 'Receptionist', doctor: 'Doctor',
-};
+const ROLE_LABEL: Record<string, string> = { owner: 'Owner', admin: 'Admin', receptionist: 'Receptionist', doctor: 'Doctor' };
+const ROLE_OPTIONS = ['receptionist', 'doctor', 'admin', 'owner'] as const;
 
 function StaffAccounts({ slug }: { slug: string }) {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ email: '', password: '', role: 'receptionist', doctor_id: '' });
+  const [form, setForm] = useState({ full_name: '', email: '', password: '', role: 'receptionist', doctor_id: '' });
+  const [loginFor, setLoginFor] = useState<Staff | null>(null);
+  const [login, setLogin] = useState({ email: '', password: '' });
   const [resetFor, setResetFor] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
 
@@ -125,23 +160,24 @@ function StaffAccounts({ slug }: { slug: string }) {
         staffFetch(`/api/admin/staff?clinic=${encodeURIComponent(slug)}`, { cache: 'no-store' }),
         staffFetch(`/api/admin/catalogue?clinic=${encodeURIComponent(slug)}`, { cache: 'no-store' }),
       ]);
-      if (!s.ok) { setMsg({ kind: 'err', text: await errorText(s, 'Could not load staff accounts.') }); return; }
+      if (!s.ok) { setMsg({ kind: 'err', text: await errorText(s, 'Could not load staff.') }); return; }
       setStaff((await s.json()).staff as Staff[]);
       if (c.ok) setDoctors((await c.json()).doctors as Doctor[]);
     } catch {
-      setMsg({ kind: 'err', text: 'Could not load staff accounts.' });
+      setMsg({ kind: 'err', text: 'Could not load staff.' });
     }
   };
 
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [slug]);
 
-  const call = async (method: string, values: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+  /** One request helper for every staff action. Returns true on success and shows errors inline. */
+  const call = async (method: string, body: Record<string, unknown>) => {
     setBusy(true); setMsg(null);
     try {
       const r = await staffFetch('/api/admin/staff', {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clinic: slug, values, ...extra }),
+        body: JSON.stringify({ clinic: slug, ...body }),
       });
       if (!r.ok) { setMsg({ kind: 'err', text: await errorText(r, 'Something went wrong') }); return false; }
       await load();
@@ -156,88 +192,124 @@ function StaffAccounts({ slug }: { slug: string }) {
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = await call('POST', { ...form, doctor_id: form.role === 'doctor' ? form.doctor_id : undefined });
+    const values = {
+      full_name: form.full_name,
+      role: form.role,
+      doctor_id: form.role === 'doctor' ? form.doctor_id : undefined,
+      email: form.email || undefined,
+      password: form.email ? form.password : undefined,
+    };
+    const ok = await call('POST', { values });
     if (ok) {
-      setMsg({ kind: 'ok', text: `Account created for ${form.email}. Give them the temporary password and ask them to keep it safe.` });
-      setForm({ email: '', password: '', role: 'receptionist', doctor_id: '' });
+      setMsg({ kind: 'ok', text: form.email
+        ? `Login created for ${form.email}. Give them the temporary password.`
+        : `${form.full_name} added. Give them a login later with "Give login".` });
+      setForm({ full_name: '', email: '', password: '', role: 'receptionist', doctor_id: '' });
     }
   };
 
+  const giveLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginFor) return;
+    const ok = await call('POST', {
+      row_id: loginFor.id,
+      values: { full_name: loginFor.full_name, role: loginFor.role, doctor_id: loginFor.doctor_id, email: login.email, password: login.password },
+    });
+    if (ok) { setMsg({ kind: 'ok', text: `Login created for ${login.email}.` }); setLoginFor(null); setLogin({ email: '', password: '' }); }
+  };
+
   const changeRole = (s: Staff, role: string, doctorId: string | null) =>
-    call('PATCH', { role, doctor_id: role === 'doctor' ? doctorId : null }, { user_id: s.user_id });
+    call('PATCH', { id: s.id, values: { role, doctor_id: role === 'doctor' ? doctorId : null } });
 
   const resetPassword = async (s: Staff) => {
-    const ok = await call('PATCH', { password: newPassword }, { user_id: s.user_id });
+    const ok = await call('PATCH', { id: s.id, values: { password: newPassword } });
     if (ok) { setMsg({ kind: 'ok', text: `Password changed for ${s.email}.` }); setResetFor(null); setNewPassword(''); }
   };
 
   const remove = async (s: Staff) => {
-    if (!window.confirm(`Remove ${s.email} from this clinic? Their login stays, but they lose access here.`)) return;
-    const ok = await call('DELETE', {}, { user_id: s.user_id });
-    if (ok) setMsg({ kind: 'ok', text: `${s.email} removed from this clinic.` });
+    const label = s.full_name ?? s.email ?? 'this person';
+    if (!window.confirm(`Remove ${label} from this clinic? A login, if any, is kept but loses access here.`)) return;
+    const ok = await call('DELETE', { id: s.id });
+    if (ok) setMsg({ kind: 'ok', text: `${label} removed from this clinic.` });
   };
 
   return (
     <section className={card}>
-      <h2 className="text-lg font-semibold text-navy">Staff accounts</h2>
+      <h2 className="text-lg font-semibold text-navy">Staff</h2>
       <p className="mt-1 text-sm text-slate-500">
-        Create logins for receptionists, doctors and admins. A doctor login must be linked to a doctor.
-        Owners and admins can change roles and passwords. You cannot remove your own access.
+        Add people by name first, then give them a login (email and password) whenever you are ready.
+        A doctor must be linked to a doctor record. Owners and admins can change roles and passwords.
       </p>
 
-      <form onSubmit={add} className="mt-4 grid gap-3 md:grid-cols-5">
-        <input className={input} type="email" placeholder="Email" value={form.email} required
+      <form onSubmit={add} className="mt-4 grid gap-3 md:grid-cols-6">
+        <input className={input + ' md:col-span-2'} placeholder="Full name" required minLength={2} value={form.full_name}
+          onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+        <input className={input} type="email" placeholder="Email (optional)" value={form.email}
           onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        <input className={input} type="text" placeholder="Temporary password (10+)" value={form.password} required minLength={10}
-          onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        <input className={input} type="text" placeholder="Temporary password" value={form.password} disabled={!form.email}
+          minLength={10} required={!!form.email} onChange={(e) => setForm({ ...form, password: e.target.value })} />
         <select className={input} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-          <option value="receptionist">Receptionist</option>
-          <option value="doctor">Doctor</option>
-          <option value="admin">Admin</option>
-          <option value="owner">Owner</option>
+          {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
         </select>
         <select className={input} value={form.doctor_id} disabled={form.role !== 'doctor'} required={form.role === 'doctor'}
           onChange={(e) => setForm({ ...form, doctor_id: e.target.value })}>
           <option value="">{form.role === 'doctor' ? 'Choose doctor' : 'No doctor'}</option>
           {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
         </select>
-        <button className={button} disabled={busy}>Create account</button>
+        <button className={button + ' md:col-span-6 md:justify-self-start'} disabled={busy}>Add person</button>
       </form>
 
       {msg && <p className={`mt-3 text-sm ${msg.kind === 'ok' ? 'text-emerald-700' : 'text-rose-700'}`}>{msg.text}</p>}
 
       <ul className="mt-5 divide-y divide-slate-100">
         {staff.map((s) => (
-          <li key={s.user_id} className="flex flex-wrap items-center gap-3 py-3">
-            <div className="min-w-[14rem] flex-1">
-              <p className="text-sm font-medium text-navy">{s.email}</p>
-              <p className="text-xs text-slate-500">{ROLE_LABEL[s.role] ?? s.role}{s.doctor_id ? ' · linked to a doctor' : ''}</p>
-            </div>
-            <select className={input + ' w-auto'} value={s.role} disabled={busy}
-              onChange={(e) => changeRole(s, e.target.value, s.doctor_id)}>
-              <option value="receptionist">Receptionist</option>
-              <option value="doctor">Doctor</option>
-              <option value="admin">Admin</option>
-              <option value="owner">Owner</option>
-            </select>
-            {s.role === 'doctor' && (
-              <select className={input + ' w-auto'} value={s.doctor_id ?? ''} disabled={busy}
-                onChange={(e) => changeRole(s, 'doctor', e.target.value)}>
-                <option value="">Choose doctor</option>
-                {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+          <li key={s.id} className="py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-[14rem] flex-1">
+                <p className="text-sm font-medium text-navy">{s.full_name ?? s.email}</p>
+                <p className="text-xs text-slate-500">
+                  {ROLE_LABEL[s.role] ?? s.role}
+                  {' · '}{s.has_login ? `login: ${s.email}` : 'no login yet'}
+                  {s.doctor_id ? ' · linked to a doctor' : ''}
+                </p>
+              </div>
+              <select className={input + ' w-auto'} value={s.role} disabled={busy}
+                onChange={(e) => changeRole(s, e.target.value, s.doctor_id)}>
+                {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
               </select>
+              {s.role === 'doctor' && (
+                <select className={input + ' w-auto'} value={s.doctor_id ?? ''} disabled={busy}
+                  onChange={(e) => changeRole(s, 'doctor', e.target.value)}>
+                  <option value="">Choose doctor</option>
+                  {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+                </select>
+              )}
+              {!s.has_login && (
+                <button className={ghost} disabled={busy} onClick={() => { setLoginFor(s); setLogin({ email: '', password: '' }); }}>Give login</button>
+              )}
+              {s.has_login && (resetFor === s.id ? (
+                <span className="flex items-center gap-2">
+                  <input className={input + ' w-44'} type="text" placeholder="New password (10+)" value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)} />
+                  <button className={button} disabled={busy || newPassword.length < 10} onClick={() => resetPassword(s)}>Save</button>
+                  <button className={ghost} onClick={() => { setResetFor(null); setNewPassword(''); }}>Cancel</button>
+                </span>
+              ) : (
+                <button className={ghost} disabled={busy} onClick={() => setResetFor(s.id)}>Change password</button>
+              ))}
+              <button className={ghost} disabled={busy} onClick={() => remove(s)}>Remove</button>
+            </div>
+
+            {loginFor?.id === s.id && (
+              <form onSubmit={giveLogin} className="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 md:grid-cols-4">
+                <input className={input} type="email" required placeholder="Email for the login" value={login.email}
+                  onChange={(e) => setLogin({ ...login, email: e.target.value })} />
+                <input className={input} type="text" required minLength={10} placeholder="Temporary password (10+)" value={login.password}
+                  onChange={(e) => setLogin({ ...login, password: e.target.value })} />
+                <button className={button} disabled={busy}>Create login</button>
+                <button type="button" className={ghost} onClick={() => setLoginFor(null)}>Cancel</button>
+              </form>
             )}
-            {resetFor === s.user_id ? (
-              <span className="flex items-center gap-2">
-                <input className={input + ' w-44'} type="text" placeholder="New password (10+)" value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)} />
-                <button className={button} disabled={busy || newPassword.length < 10} onClick={() => resetPassword(s)}>Save</button>
-                <button className={ghost} onClick={() => { setResetFor(null); setNewPassword(''); }}>Cancel</button>
-              </span>
-            ) : (
-              <button className={ghost} disabled={busy} onClick={() => setResetFor(s.user_id)}>Change password</button>
-            )}
-            <button className={ghost} disabled={busy} onClick={() => remove(s)}>Remove</button>
           </li>
         ))}
       </ul>

@@ -1,3 +1,4 @@
+import { normalizePhone } from '@/lib/phone';
 import { NextResponse } from 'next/server';
 import { handleError, noStore } from '@/lib/http';
 import { getClinicBySlug } from '@/lib/supabase';
@@ -16,8 +17,8 @@ export async function POST(req: Request) {
     const clinic = await getClinicBySlug(String(b.clinic ?? ''));
     if (!clinic) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
 
-    const phone = String(b.patientPhone ?? '');
-    if (!/^\+[1-9][0-9]{6,14}$/.test(phone)) {
+    const phone = normalizePhone(String(b.patientPhone ?? ''));
+    if (!phone) {
       return NextResponse.json({ error: 'invalid', message: 'Phone must be E.164' }, { status: 400, headers: noStore });
     }
 

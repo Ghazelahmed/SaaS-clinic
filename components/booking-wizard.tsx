@@ -1,4 +1,5 @@
 'use client';
+import { normalizePhone } from '@/lib/phone';
 
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Clock, Download, Loader2, ShieldCheck, Stethoscope, X } from 'lucide-react';
@@ -128,7 +129,7 @@ export default function BookingWizard({ slug }: { slug: string }) {
   async function requestCode() {
     setFormError(null);
     if (name.trim().length < 2) return setFormError(t('booking.errName'));
-    if (!/^\+[1-9][0-9]{6,14}$/.test(phone)) return setFormError(t('booking.errPhone'));
+    if (!normalizePhone(phone)) return setFormError(t('booking.errPhone'));
     setBusy(true);
     try {
       const r = await fetch('/api/otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, locale }) });
