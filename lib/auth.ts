@@ -77,6 +77,21 @@ export async function requireStaff(req: Request, roles: StaffRole[] = ALL_STAFF)
   }
 }
 
+/** The caller's user id and role at this clinic, or null. Call after requireStaff has passed. */
+export async function callerAt(req: Request, clinicId: string): Promise<{ userId: string; role: StaffRole } | null> {
+  const token = bearer(req);
+  const userId = token ? await userIdFromToken(token) : null;
+  if (!userId) return null;
+  const { data, error } = await db()
+    .from('staff_members')
+    .select('role')
+    .eq('user_id', userId)
+    .eq('clinic_id', clinicId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? { userId, role: data.role as StaffRole } : null;
+}
+
 /**
  * The scope of a signed-in staff member at this clinic. Doctors are restricted to their own doctor record.
  * Call after requireStaff has passed. Returns null if the caller is not staff at the clinic.
