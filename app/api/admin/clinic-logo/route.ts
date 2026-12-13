@@ -11,6 +11,18 @@ const TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg',
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: noStore });
 
+/** Creates the public logo bucket the first time it is needed. No SQL is required. */
+async function ensureBucket() {
+  const { data } = await db().storage.getBucket(BUCKET);
+  if (data) return;
+  const { error } = await db().storage.createBucket(BUCKET, {
+    public: true,
+    fileSizeLimit: MAX_BYTES,
+    allowedMimeTypes: Object.keys(TYPES),
+  });
+  if (error && !/already exists/i.test(error.message)) throw error;
+}
+
 /** Uploads a PNG, JPG or WebP logo (max 2 MB) and sets it as the clinic logo. Owners and admins only. */
 export async function POST(req: Request) {
   const denied = await requireStaff(req, MANAGERS);
@@ -27,14 +39,14 @@ export async function POST(req: Request) {
     if (!ext) return json({ error: 'invalid', message: 'Use a PNG, JPG or WebP image' }, 400);
     if (file.size > MAX_BYTES) return json({ error: 'invalid', message: 'The logo must be 2 MB or smaller' }, 400);
 
+    await ensureBucket();
     const path = `${clinic.id}/logo-${Date.now()}.${ext}`;
     const { error } = await db().storage.from(BUCKET).upload(path, new Uint8Array(await file.arrayBuffer()), {
       contentType: file.type,
       upsert: false,
     });
-    if (error) {
-      return json({ error: 'storage', message: 'Could not store the logo. Run supabase/setup_storage.sql in Supabase first.' }, 500);
-    }
+    if (error) return json({ error: 'storage', message: 'Could not store the logo. Try again.' }, 500);
+
     const { data } = db().storage.from(BUCKET).getPublicUrl(path);
     const { error: updateError } = await db().from('clinics').update({ logo_url: data.publicUrl }).eq('id', clinic.id);
     if (updateError) throw updateError;
