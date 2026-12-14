@@ -2,16 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { LayoutDashboard, Receipt, Building2, Settings, Tv, Stethoscope, LogOut, MonitorSmartphone } from 'lucide-react';
+import { LayoutDashboard, Receipt, Building2, Settings, Tv, Stethoscope, LogOut, MonitorSmartphone, History } from 'lucide-react';
 import { StaffSignIn } from './staff-sign-in';
 import { readSession, signOut, staffFetch } from '@/lib/staff-session';
 
-export type AdminSection = 'overview' | 'visits' | 'clinic' | 'settings';
+export type AdminSection = 'overview' | 'visits' | 'clinic' | 'catalogue' | 'activity' | 'settings';
 
 const NAV: { key: AdminSection; label: string; href: (s: string) => string; icon: typeof LayoutDashboard }[] = [
   { key: 'overview', label: 'Overview', href: (s) => `/admin/dashboard?clinic=${s}`, icon: LayoutDashboard },
   { key: 'visits', label: 'Visits & payments', href: (s) => `/admin/visits?clinic=${s}`, icon: Receipt },
-  { key: 'clinic', label: 'Clinic, staff & catalogue', href: (s) => `/admin/clinic?clinic=${s}`, icon: Building2 },
+  { key: 'clinic', label: 'Clinic & staff', href: (s) => `/admin/clinic?clinic=${s}`, icon: Building2 },
+  { key: 'catalogue', label: 'Doctors & services', href: (s) => `/admin/catalogue?clinic=${s}`, icon: Stethoscope },
+  { key: 'activity', label: 'Activity', href: (s) => `/admin/activity?clinic=${s}`, icon: History },
   { key: 'settings', label: 'Booking & display', href: (s) => `/admin/settings?clinic=${s}`, icon: Settings },
 ];
 

@@ -4,6 +4,7 @@ import { db } from './supabase';
 import { computeSlots, type WorkingHours } from './slots';
 import { dispatch, WA_TEMPLATES } from './notify';
 import { todayIn, isValidDateString, zonedToUtc } from './time';
+import { localDay } from './wa-window';
 import { sanitizeSettings } from './settings';
 
 export class BookingError extends Error {
@@ -134,14 +135,79 @@ export async function createBooking(input: NewBooking) {
     template: 'booking_confirmation',
     waTemplate: { name: WA_TEMPLATES.confirmation, lang: input.locale ?? 'en', params: [appt.patient_name, service.name, doctor.full_name, when, clinic.name] },
     phone: appt.patient_phone,
-    text: `Hi ${appt.patient_name}, your ${service.name} with ${doctor.full_name} at ${clinic.name} is booked for ${when}. Please confirm or cancel below.`,
-    buttons: [
-      { id: `CONFIRM:${appt.id}`, title: 'Confirm Visit' },
-      { id: `CANCEL:${appt.id}`, title: 'Cancel' },
-    ],
+    text: `Hi ${appt.patient_name}, your appointment with ${doctor.full_name} at ${clinic.name} is set for ${when} (${service.name}). We will send a reminder on the day of your visit so you can confirm, cancel or change it.`,
   });
 
   return { ...appt, doctorName: doctor.full_name, serviceName: service.name, timezone: clinic.timezone };
+}
+
+/**
+ * Free start times for the same doctor and service as a visit, on the visit's own day.
+ * Patients can only move a visit within the same day, the same window as cancelling.
+ */
+export async function freeSlotsForVisit(clinicId: string, appointmentId: string): Promise<string[]> {
+  const { data: appt, error } = await db()
+    .from('appointments').select('id, doctor_id, service_id, starts_at, status')
+    .eq('id', appointmentId).eq('clinic_id', clinicId).maybeSingle();
+  if (error) throw error;
+  if (!appt || appt.status !== 'scheduled') throw new BookingError('not_found', 'Visit not found');
+  const { data: clinic } = await db().from('clinics').select('timezone, settings').eq('id', clinicId).single();
+  if (!clinic) throw new BookingError('not_found', 'Clinic not found');
+  const rules = sanitizeSettings(clinic.settings).booking;
+  const { doctor, service } = await loadDoctorAndService(clinicId, appt.doctor_id, appt.service_id);
+  const date = localDay(new Date(appt.starts_at), clinic.timezone);
+  const slots = computeSlots({
+    date, timezone: clinic.timezone, workingHours: (doctor.working_hours ?? {}) as WorkingHours,
+    slotMinutes: doctor.slot_minutes, durationMinutes: service.duration_minutes,
+    booked: await bookedIntervals(doctor.id, date), now: new Date(), minLeadMinutes: rules.minLeadMinutes,
+  });
+  return slots.map((s) => s.startsAt).filter((iso) => iso !== new Date(appt.starts_at).toISOString());
+}
+
+/** Moves a visit to another free time on the same day, then sends the patient the new time. */
+export async function rescheduleAppointment(clinicId: string, appointmentId: string, startsAtIso: string) {
+  const { data: appt, error } = await db()
+    .from('appointments').select('id, doctor_id, service_id, starts_at, status, patient_name, patient_phone, locale')
+    .eq('id', appointmentId).eq('clinic_id', clinicId).maybeSingle();
+  if (error) throw error;
+  if (!appt || appt.status !== 'scheduled') throw new BookingError('not_found', 'Visit not found');
+  const { data: clinic } = await db().from('clinics').select('name, timezone, settings').eq('id', clinicId).single();
+  if (!clinic) throw new BookingError('not_found', 'Clinic not found');
+  const rules = sanitizeSettings(clinic.settings).booking;
+  const { doctor, service } = await loadDoctorAndService(clinicId, appt.doctor_id, appt.service_id);
+
+  const newStart = new Date(startsAtIso);
+  if (Number.isNaN(newStart.getTime())) throw new BookingError('invalid', 'Invalid time');
+  const day = localDay(new Date(appt.starts_at), clinic.timezone);
+  if (localDay(newStart, clinic.timezone) !== day) throw new BookingError('invalid', 'A visit can only be moved within the same day');
+  await assertSlotFree({
+    timezone: clinic.timezone, date: day, doctor, durationMinutes: service.duration_minutes,
+    startsAt: newStart.toISOString(), minLeadMinutes: rules.minLeadMinutes,
+  });
+
+  const newEnd = new Date(newStart.getTime() + service.duration_minutes * 60_000);
+  const { data: updated, error: upError } = await db()
+    .from('appointments')
+    .update({
+      starts_at: newStart.toISOString(), ends_at: newEnd.toISOString(),
+      reminded_at: null, patient_confirmed_at: null, modify_requested_at: null,
+    })
+    .eq('id', appointmentId).eq('clinic_id', clinicId).eq('status', 'scheduled')
+    .select('id, starts_at')
+    .single();
+  if (upError) {
+    if (upError.code === '23P01') throw new BookingError('slot_taken', 'Another patient just took that slot');
+    throw upError;
+  }
+
+  const when = formatWhen(updated.starts_at, clinic.timezone);
+  await dispatch({
+    clinicId, appointmentId, template: 'visit_rescheduled',
+    waTemplate: { name: WA_TEMPLATES.confirmation, lang: appt.locale ?? 'en', params: [appt.patient_name, service.name, doctor.full_name, when, clinic.name] },
+    phone: appt.patient_phone,
+    text: `Hi ${appt.patient_name}, your appointment with ${doctor.full_name} at ${clinic.name} has moved to ${when}.`,
+  });
+  return { id: updated.id, startsAt: updated.starts_at };
 }
 
 /**

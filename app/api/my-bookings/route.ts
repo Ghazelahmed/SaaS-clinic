@@ -2,7 +2,7 @@ import { normalizePhone } from '@/lib/phone';
 import { NextResponse } from 'next/server';
 import { handleError, noStore } from '@/lib/http';
 import { db, getClinicBySlug } from '@/lib/supabase';
-import { cancelAppointment } from '@/lib/bookings';
+import { BookingError, cancelAppointment, freeSlotsForVisit, rescheduleAppointment } from '@/lib/bookings';
 import { checkOtp } from '@/lib/otp';
 import { isWithinReplyWindow, REPLY_CUTOFF_HOURS } from '@/lib/wa-window';
 
@@ -76,6 +76,54 @@ export async function POST(req: Request) {
       }
       const { offered } = await cancelAppointment(clinic.id, id);
       return NextResponse.json({ canceled: true, offered }, { headers: noStore });
+    }
+
+    if (b.action === 'history') {
+      // Past visits from the last year, newest first. Read only: nothing here changes a booking.
+      const since = new Date(now.getTime() - 365 * 864e5).toISOString();
+      const { data, error } = await db()
+        .from('appointments')
+        .select('id, starts_at, status, services(name), doctors(full_name)')
+        .eq('clinic_id', clinic.id)
+        .eq('patient_phone', phone)
+        .lt('starts_at', now.toISOString())
+        .gte('starts_at', since)
+        .order('starts_at', { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      const visits = (data ?? []).map((a) => ({
+        id: a.id,
+        startsAt: a.starts_at,
+        status: a.status as string,
+        service: one(a.services as unknown as { name: string } | { name: string }[] | null)?.name ?? '',
+        doctor: one(a.doctors as unknown as { full_name: string } | { full_name: string }[] | null)?.full_name ?? '',
+      }));
+      return NextResponse.json({ visits }, { headers: noStore });
+    }
+
+    if (b.action === 'slots' || b.action === 'reschedule') {
+      const id = String(b.appointmentId ?? '');
+      const { data: appt, error } = await db()
+        .from('appointments').select('id, starts_at, status')
+        .eq('id', id).eq('clinic_id', clinic.id).eq('patient_phone', phone).maybeSingle();
+      if (error) throw error;
+      if (!appt || appt.status !== 'scheduled') return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
+      if (!isWithinReplyWindow(new Date(appt.starts_at), now, clinic.timezone)) {
+        return NextResponse.json(
+          { error: 'too_late', message: 'You can change a visit only on the day of the visit, up to 3 hours before it. Please call the clinic.' },
+          { status: 409, headers: noStore },
+        );
+      }
+      try {
+        if (b.action === 'slots') {
+          return NextResponse.json({ slots: await freeSlotsForVisit(clinic.id, id) }, { headers: noStore });
+        }
+        const moved = await rescheduleAppointment(clinic.id, id, String(b.startsAt ?? ''));
+        return NextResponse.json({ rescheduled: true, startsAt: moved.startsAt }, { headers: noStore });
+      } catch (e) {
+        if (e instanceof BookingError) return NextResponse.json({ error: e.code, message: e.message }, { status: 409, headers: noStore });
+        throw e;
+      }
     }
 
     return NextResponse.json({ error: 'invalid', message: 'Unknown action' }, { status: 400, headers: noStore });

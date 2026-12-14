@@ -55,6 +55,7 @@ async function reply(to: string, text: string) {
 /**
  * Handles button replies from patients:
  *   CONFIRM:<appointmentId>  acknowledge the visit
+ *   MODIFY:<appointmentId>   ask reception to change the visit (the visit is not changed here)
  *   CANCEL:<appointmentId>   cancel, then offer the slot to the waitlist
  *   CLAIM:<waitlistId>       claim a freed slot (first come, first served)
  *
@@ -98,7 +99,7 @@ export async function POST(req: Request) {
     }
 
     try {
-      if (action === 'CONFIRM' || action === 'CANCEL') {
+      if (action === 'CONFIRM' || action === 'CANCEL' || action === 'MODIFY') {
         const loc = await localeOf(id);
         if (!(await replyAllowed(clinicId, id))) {
           await reply(from, MESSAGES[loc]['wa.windowClosed']);
@@ -108,11 +109,22 @@ export async function POST(req: Request) {
 
       if (action === 'CONFIRM') {
         const loc = await localeOf(id);
+        await db().from('appointments').update({ patient_confirmed_at: new Date().toISOString() })
+          .eq('id', id).eq('clinic_id', clinicId).eq('status', 'scheduled');
         await db().from('notification_logs').insert({
           clinic_id: clinicId, appointment_id: id, channel: 'whatsapp',
           template: 'visit_confirmed', recipient: from, status: 'delivered',
         });
         await reply(from, MESSAGES[loc]['wa.confirmed']);
+      } else if (action === 'MODIFY') {
+        const loc = await localeOf(id);
+        // The appointment stays as it is. Reception sees the request and calls the patient.
+        await db().from('appointments').update({ modify_requested_at: new Date().toISOString() })
+          .eq('id', id).eq('clinic_id', clinicId).eq('status', 'scheduled');
+        const { data: clinicRow } = await db().from('clinics').select('slug').eq('id', clinicId).maybeSingle();
+        const base = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '');
+        const link = base && clinicRow?.slug ? ` ${base}/manage/${clinicRow.slug}` : '';
+        await reply(from, MESSAGES[loc]['wa.modifyRequested'] + link);
       } else if (action === 'CANCEL') {
         const loc = await localeOf(id);
         const { offered } = await cancelAppointment(clinicId, id);

@@ -4,6 +4,7 @@ import { handleError, noStore } from '@/lib/http';
 import { requireStaff, callerAt, MANAGERS } from '@/lib/auth';
 import { CatalogueError } from '@/lib/catalogue-admin';
 import { getProfile, saveProfile } from '@/lib/clinic-admin';
+import { logAudit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,10 @@ export async function PATCH(req: Request) {
     const clinic = await getClinicBySlug(String(b.clinic ?? ''));
     if (!clinic) return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
     if (!(await callerAt(req, clinic.id))) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: noStore });
-    return NextResponse.json(await saveProfile(clinic.id, b.values), { headers: noStore });
+    const saved = await saveProfile(clinic.id, b.values);
+    const actor = await callerAt(req, clinic.id);
+    await logAudit(clinic.id, actor?.userId ?? null, 'clinic.update', `updated clinic details (currency ${String(saved?.currency ?? '')})`);
+    return NextResponse.json(saved, { headers: noStore });
   } catch (e) {
     if (e instanceof CatalogueError) return NextResponse.json({ error: 'invalid', message: e.message }, { status: 400, headers: noStore });
     return handleError(e);

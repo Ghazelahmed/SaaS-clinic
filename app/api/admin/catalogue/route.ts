@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getClinicBySlug } from '@/lib/supabase';
 import { handleError, noStore } from '@/lib/http';
-import { requireStaff, MANAGERS } from '@/lib/auth';
+import { requireStaff, callerAt, MANAGERS } from '@/lib/auth';
+import { logAudit } from '@/lib/audit';
 import {
   CatalogueError, listCatalogue, saveDoctor, saveService, saveDepartment,
   removeDoctor, removeService, removeDepartment,
@@ -51,6 +52,10 @@ async function save(req: Request, isUpdate: boolean) {
       b.kind === 'service' ? await saveService(clinic.id, id, b.values) :
       null;
     if (!row) return bad('Unknown kind');
+    const actor = await callerAt(req, clinic.id);
+    const label = String((b.values as Record<string, unknown>).name ?? (b.values as Record<string, unknown>).full_name ?? '');
+    await logAudit(clinic.id, actor?.userId ?? null, `${String(b.kind)}.${isUpdate ? 'update' : 'add'}`,
+      `${isUpdate ? 'updated' : 'added'} ${String(b.kind)} ${label}`.trim());
     return json({ row }, isUpdate ? 200 : 201);
   } catch (e) {
     if (e instanceof CatalogueError) return bad(e.message);
@@ -73,6 +78,8 @@ export async function DELETE(req: Request) {
       b.kind === 'service' ? await removeService(clinic.id, b.id) :
       null;
     if (!result) return bad('Unknown kind');
+    const actor = await callerAt(req, clinic.id);
+    await logAudit(clinic.id, actor?.userId ?? null, `${String(b.kind)}.remove`, `removed ${String(b.kind)}`);
     return json(result);
   } catch (e) {
     if (e instanceof CatalogueError) return bad(e.message);

@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { getClinicBySlug } from '@/lib/supabase';
 import { handleError, noStore } from '@/lib/http';
 import { db } from '@/lib/supabase';
-import { requireStaff, staffScope, ALL_STAFF } from '@/lib/auth';
-import { cancelAppointment, setAppointmentStatus } from '@/lib/bookings';
+import { requireStaff, staffScope, callerAt, ALL_STAFF, RECEPTION } from '@/lib/auth';
+import { BookingError, cancelAppointment, setAppointmentStatus, freeSlotsForVisit, rescheduleAppointment } from '@/lib/bookings';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +27,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (b.action === 'cancel') {
       const result = await cancelAppointment(clinic.id, id);
       return NextResponse.json({ ok: true, ...result }, { headers: noStore });
+    }
+    if (b.action === 'slots' || b.action === 'move') {
+      const actor = await callerAt(req, clinic.id);
+      if (!actor || !RECEPTION.includes(actor.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: noStore });
+      try {
+        if (b.action === 'slots') {
+          return NextResponse.json({ slots: await freeSlotsForVisit(clinic.id, id) }, { headers: noStore });
+        }
+        await rescheduleAppointment(clinic.id, id, String(b.startsAt ?? ''));
+        return NextResponse.json({ ok: true }, { headers: noStore });
+      } catch (e) {
+        if (e instanceof BookingError) return NextResponse.json({ error: e.code, message: e.message }, { status: 409, headers: noStore });
+        throw e;
+      }
     }
     if (['check_in', 'complete', 'no_show'].includes(b.action)) {
       const map = { check_in: 'checked_in', complete: 'completed', no_show: 'no_show' } as const;

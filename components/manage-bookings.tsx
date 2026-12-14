@@ -1,20 +1,18 @@
 'use client';
-import { normalizePhone } from '@/lib/phone';
 
 import { useState } from 'react';
+import { normalizePhone } from '@/lib/phone';
 import LocaleSwitcher from './locale-switcher';
 import { useI18n } from './i18n-provider';
 
 interface Visit { id: string; startsAt: string; service: string; doctor: string; cancelable: boolean }
+interface PastVisit { id: string; startsAt: string; status: string; service: string; doctor: string }
 
 const field = 'w-full rounded-xl border border-slate-300 px-3 py-2';
 
-/**
- * Patients see their upcoming visits after verifying their phone with a code, and can cancel one.
- * English only for now.
- */
+/** Patients see their upcoming visits after verifying their phone with a code, and can change the time or cancel. */
 export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
-  const { dir, intlTag, locale } = useI18n();
+  const { t, dir, intlTag, locale } = useI18n();
   const [phone, setPhone] = useState('');
   const [token, setToken] = useState('');
   const [code, setCode] = useState('');
@@ -24,6 +22,9 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
   const [cutoff, setCutoff] = useState(3);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const [freeSlots, setFreeSlots] = useState<string[]>([]);
+  const [past, setPast] = useState<PastVisit[]>([]);
 
   const cleanPhone = () => normalizePhone(phone) ?? phone;
 
@@ -38,7 +39,7 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
     setBusy(true); setMsg(null);
     const res = await post('/api/otp', { phone: cleanPhone(), locale });
     setBusy(false);
-    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? 'Could not send the code.' }); return; }
+    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errCode') }); return; }
     setToken(res.j.token); setDevCode(res.j.devCode ?? null); setStep('code');
   }
 
@@ -47,36 +48,61 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
     setBusy(true); setMsg(null);
     const res = await post('/api/my-bookings', { action: 'list', clinic: clinicSlug, patientPhone: cleanPhone(), otpToken: token, otpCode: code });
     setBusy(false);
-    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? 'Could not load your visits.' }); return; }
+    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errLoad') }); return; }
     setVisits(res.j.visits ?? []);
     setCutoff(res.j.cutoffHours ?? 3);
+    const history = await post('/api/my-bookings', { action: 'history', clinic: clinicSlug, patientPhone: cleanPhone(), otpToken: token, otpCode: code });
+    setPast(history.ok ? (history.j.visits ?? []) : []);
     setStep('visits');
   }
 
   async function cancel(id: string) {
-    if (!window.confirm('Cancel this visit?')) return;
+    if (!window.confirm(t('manage.confirmCancel'))) return;
     setBusy(true); setMsg(null);
     const res = await post('/api/my-bookings', {
       action: 'cancel', clinic: clinicSlug, appointmentId: id, patientPhone: cleanPhone(), otpToken: token, otpCode: code,
     });
     setBusy(false);
-    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? 'Could not cancel the visit.' }); return; }
-    setMsg({ kind: 'ok', text: 'Your visit is canceled.' });
+    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errCancel') }); return; }
+    setMsg({ kind: 'ok', text: t('manage.canceled') });
     setVisits((v) => v.filter((x) => x.id !== id));
   }
 
+  async function openSlots(id: string) {
+    setBusy(true); setMsg(null);
+    const res = await post('/api/my-bookings', {
+      action: 'slots', clinic: clinicSlug, appointmentId: id, patientPhone: cleanPhone(), otpToken: token, otpCode: code,
+    });
+    setBusy(false);
+    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errSlots') }); return; }
+    setFreeSlots(res.j.slots ?? []);
+    setMovingId(id);
+  }
+
+  async function moveTo(id: string, startsAt: string) {
+    setBusy(true); setMsg(null);
+    const res = await post('/api/my-bookings', {
+      action: 'reschedule', clinic: clinicSlug, appointmentId: id, startsAt, patientPhone: cleanPhone(), otpToken: token, otpCode: code,
+    });
+    setBusy(false);
+    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errMove') }); return; }
+    setMsg({ kind: 'ok', text: t('manage.moved') });
+    setVisits((v) => v.map((x) => (x.id === id ? { ...x, startsAt } : x)));
+    setMovingId(null);
+  }
+
+  const timeOnly = (iso: string) =>
+    new Intl.DateTimeFormat(intlTag, { timeStyle: 'short', numberingSystem: 'latn' } as Intl.DateTimeFormatOptions).format(new Date(iso));
   const when = (iso: string) =>
     new Intl.DateTimeFormat(intlTag, { dateStyle: 'medium', timeStyle: 'short', numberingSystem: 'latn' } as Intl.DateTimeFormatOptions).format(new Date(iso));
 
   return (
-    <main dir={dir} className="mx-auto max-w-md space-y-5 p-6">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-navy">Manage my visits</h1>
-          <p className="mt-1 text-sm text-slate-500">See your upcoming visits and cancel one. We check your phone with a code first.</p>
-        </div>
+    <main dir={dir} className="mx-auto max-w-lg space-y-5 p-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold text-navy">{t('manage.title')}</h1>
         <LocaleSwitcher />
-      </header>
+      </div>
+      <p className="text-sm text-slate-500">{t('manage.intro')}</p>
 
       {msg && (
         <p role="status" className={`rounded-xl p-3 text-sm ${msg.kind === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>{msg.text}</p>
@@ -84,43 +110,76 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
 
       {step === 'phone' && (
         <form onSubmit={sendCode} className="space-y-3">
-          <label className="block space-y-1 text-sm">WhatsApp number (with country code)
-            <input className={field} required inputMode="tel" placeholder="+213 555 123 456" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <label className="block space-y-1 text-sm">{t('manage.phone')}
+            <input className={field} dir="ltr" inputMode="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0555 12 34 56" />
           </label>
-          <button disabled={busy} className="w-full rounded-xl bg-brand py-2.5 font-medium text-white disabled:opacity-60">Send code</button>
+          <button disabled={busy} className="w-full rounded-xl bg-brand py-2.5 font-medium text-white disabled:opacity-60">{t('manage.sendCode')}</button>
         </form>
       )}
 
       {step === 'code' && (
         <form onSubmit={loadVisits} className="space-y-3">
-          <label className="block space-y-1 text-sm">Enter the 4-digit code
-            <input className={`${field} tabular text-center text-2xl tracking-[0.4em]`} required inputMode="numeric" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+          <label className="block space-y-1 text-sm">{t('manage.code')}
+            <input className={field} dir="ltr" inputMode="numeric" required value={code} onChange={(e) => setCode(e.target.value)} />
           </label>
-          {devCode && <p className="text-xs text-slate-400">Test code: {devCode}</p>}
-          <button disabled={busy} className="w-full rounded-xl bg-brand py-2.5 font-medium text-white disabled:opacity-60">Show my visits</button>
+          {devCode && <p className="text-xs text-slate-400">{t('manage.testCode')}: {devCode}</p>}
+          <button disabled={busy} className="w-full rounded-xl bg-brand py-2.5 font-medium text-white disabled:opacity-60">{t('manage.show')}</button>
         </form>
       )}
 
       {step === 'visits' && (
         <section className="space-y-3">
-          {visits.length === 0 && <p className="text-slate-500">You have no upcoming visits.</p>}
+          {visits.length === 0 && <p className="text-slate-500">{t('manage.none')}</p>}
           {visits.map((v) => (
             <div key={v.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="font-medium">{v.service} with {v.doctor}</p>
+              <p className="font-medium">{v.service} · {v.doctor}</p>
               <p className="text-sm text-slate-500">{when(v.startsAt)}</p>
               {v.cancelable ? (
-                <button disabled={busy} onClick={() => cancel(v.id)} className="mt-3 rounded-xl border border-rose-300 px-3 py-1.5 text-sm text-rose-700 disabled:opacity-60">
-                  Cancel this visit
-                </button>
+                <>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button disabled={busy} onClick={() => openSlots(v.id)} className="rounded-xl border border-slate-300 px-3 py-1.5 text-sm text-slate-700 disabled:opacity-60">
+                      {t('manage.change')}
+                    </button>
+                    <button disabled={busy} onClick={() => cancel(v.id)} className="rounded-xl border border-rose-300 px-3 py-1.5 text-sm text-rose-700 disabled:opacity-60">
+                      {t('manage.cancel')}
+                    </button>
+                  </div>
+                  {movingId === v.id && (
+                    <div className="mt-3 rounded-xl bg-slate-50 p-3">
+                      <p className="mb-2 text-xs text-slate-500">{t('manage.freeTimes')}</p>
+                      {freeSlots.length === 0 ? (
+                        <p className="text-sm text-slate-500">{t('manage.noFree')}</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {freeSlots.map((s) => (
+                            <button key={s} disabled={busy} onClick={() => moveTo(v.id, s)} className="tabular rounded-lg border border-brand px-3 py-1.5 text-sm text-brand disabled:opacity-60">
+                              {timeOnly(s)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
               ) : (
-                <p className="mt-3 text-xs text-slate-500">
-                  Cancellation is only possible on the day of the visit, up to {cutoff} hours before it. Please call the clinic for changes.
-                </p>
+                <p className="mt-3 text-xs text-slate-500">{t('manage.windowNote', { hours: cutoff })}</p>
               )}
             </div>
           ))}
+          <h2 className="pt-2 text-sm font-semibold text-navy">{t('manage.past')}</h2>
+          {past.length === 0 && <p className="text-sm text-slate-500">{t('manage.pastNone')}</p>}
+          {past.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white text-sm">
+              {past.map((v) => (
+                <li key={v.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-2.5">
+                  <span>{v.service} · {v.doctor}<br /><span className="text-xs text-slate-500">{when(v.startsAt)}</span></span>
+                  <span className="text-xs text-slate-600">{t(`manage.status.${v.status}` as Parameters<typeof t>[0])}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="text-sm text-slate-500">
-            To change the time, cancel and book a new visit. <a className="font-medium text-brand underline" href={`/book/${encodeURIComponent(clinicSlug)}`}>Book a new visit</a>
+            {t('manage.otherDay')} <a className="font-medium text-brand underline" href={`/book/${encodeURIComponent(clinicSlug)}`}>{t('manage.bookNew')}</a>
           </p>
         </section>
       )}

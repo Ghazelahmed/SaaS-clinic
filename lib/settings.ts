@@ -26,6 +26,10 @@ export interface ClinicSettings {
     showEstWait: boolean;
     showQrOnTicket: boolean;
   };
+  printing: {
+    headerText: string; // printed above the clinic name on queue tickets, up to 60 characters
+    paperWidth: 58 | 80; // roll width in millimetres
+  };
 }
 
 export const DEFAULT_SETTINGS: ClinicSettings = {
@@ -53,6 +57,10 @@ export const DEFAULT_SETTINGS: ClinicSettings = {
     showEstWait: true,
     showQrOnTicket: true,
   },
+  printing: {
+    headerText: '',
+    paperWidth: 80,
+  },
 };
 
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
@@ -69,6 +77,7 @@ export function sanitizeSettings(input: unknown): ClinicSettings {
   const tv = (src.tv ?? {}) as Record<string, unknown>;
   const booking = (src.booking ?? {}) as Record<string, unknown>;
   const reception = (src.reception ?? {}) as Record<string, unknown>;
+  const printing = (src.printing ?? {}) as Record<string, unknown>;
   const d = DEFAULT_SETTINGS;
 
   return {
@@ -96,6 +105,10 @@ export function sanitizeSettings(input: unknown): ClinicSettings {
       showEstWait: bool(reception.showEstWait, d.reception.showEstWait),
       showQrOnTicket: bool(reception.showQrOnTicket, d.reception.showQrOnTicket),
     },
+    printing: {
+      headerText: text(printing.headerText, d.printing.headerText, 60),
+      paperWidth: printing.paperWidth === 58 || printing.paperWidth === '58' ? 58 : 80,
+    },
   };
 }
 
@@ -108,5 +121,6 @@ export function applySettingsPatch(current: unknown, patch: unknown): ClinicSett
     tv: { ...base.tv, ...(p.tv ?? {}) },
     booking: { ...base.booking, ...(p.booking ?? {}) },
     reception: { ...base.reception, ...(p.reception ?? {}) },
+    printing: { ...base.printing, ...(p.printing ?? {}) },
   });
 }

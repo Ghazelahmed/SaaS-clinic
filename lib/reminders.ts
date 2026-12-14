@@ -3,6 +3,7 @@ import { db } from './supabase';
 import { dispatch, WA_TEMPLATES } from './notify';
 import { INTL_TAG } from './i18n/messages';
 import { isLocale } from './i18n/resolve';
+import { reminderDue } from './wa-window';
 
 /** Embedded relations come back as arrays in the type, but each is a single row. */
 function one<T>(v: T | T[] | null | undefined): T | undefined {
@@ -36,6 +37,8 @@ export async function sendDueReminders(now = new Date()): Promise<{ sent: number
     const doctor0 = one(a.doctors);
     const clinic0 = one(a.clinics);
     const tz: string = clinic0?.timezone ?? 'UTC';
+    // Not yet: the patient's buttons only work on the visit day, inside the reply window.
+    if (!reminderDue(new Date(a.starts_at), now, tz)) continue;
     const when = new Intl.DateTimeFormat(INTL_TAG[lang], {
       timeZone: tz, dateStyle: 'medium', timeStyle: 'short', numberingSystem: 'latn',
     } as Intl.DateTimeFormatOptions).format(new Date(a.starts_at));
@@ -48,8 +51,12 @@ export async function sendDueReminders(now = new Date()): Promise<{ sent: number
       appointmentId: a.id,
       template: 'appointment_reminder',
       phone: a.patient_phone,
-      text: `Hi ${a.patient_name}, reminder: your ${service} with ${doctor} at ${clinic} is on ${when}. Please confirm or cancel below.`,
-      buttons: [{ id: `CONFIRM:${a.id}`, title: 'Confirm' }, { id: `CANCEL:${a.id}`, title: 'Cancel' }],
+      text: `Hi ${a.patient_name}, reminder: your appointment with ${doctor} at ${clinic} is set for ${when}. Reply below to confirm, cancel or change it.`,
+      buttons: [
+        { id: `CONFIRM:${a.id}`, title: 'Confirm' },
+        { id: `CANCEL:${a.id}`, title: 'Cancel' },
+        { id: `MODIFY:${a.id}`, title: 'Change' },
+      ],
       waTemplate: { name: WA_TEMPLATES.reminder, lang, params: [a.patient_name, service, doctor, when, clinic] },
     });
 

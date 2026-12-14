@@ -13,7 +13,8 @@ interface Visit {
 interface Dashboard {
   currency: string;
   range: { from: string; to: string; timezone: string };
-  totals: { visits: number; expected_cents: number; collected_cents: number; outstanding_cents: number };
+  totals: { visits: number; expected_cents: number; collected_cents: number; outstanding_cents: number; expenses_cents: number; net_cents: number };
+  doctor_stats: { name: string; visits: number; completed: number; no_show: number; no_show_rate: number }[];
   by_status: Record<string, number>;
   by_method: Record<string, number>;
   by_doctor: Group[];
@@ -91,6 +92,20 @@ export function AdminDashboard({ slug }: { slug: string }) {
     }
   };
 
+  const downloadXlsx = async () => {
+    setMsg(null);
+    try {
+      const r = await staffFetch(`/api/admin/dashboard?clinic=${encodeURIComponent(slug)}&from=${from}&to=${to}&format=xlsx`, { cache: 'no-store' });
+      if (!r.ok) { setMsg({ kind: 'err', text: 'Could not download the Excel file.' }); return; }
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = `clinic-${from}-to-${to}.xlsx`; a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setMsg({ kind: 'err', text: 'Could not download the Excel file.' });
+    }
+  };
+
   const downloadCsv = async () => {
     setMsg(null);
     try {
@@ -123,6 +138,7 @@ export function AdminDashboard({ slug }: { slug: string }) {
           <label className="space-y-1 text-sm">From <input type="date" className={input} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label className="space-y-1 text-sm">To <input type="date" className={input} value={to} onChange={(e) => setTo(e.target.value)} /></label>
           <button onClick={load} className="rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">Show</button>
+          <button onClick={downloadXlsx} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700">Download Excel</button>
           <button onClick={downloadCsv} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700">Download CSV</button>
         </div>
       </header>
@@ -138,6 +154,27 @@ export function AdminDashboard({ slug }: { slug: string }) {
             <Tile label="Expected (not canceled)" value={money(data.totals.expected_cents, cur)} />
             <Tile label="Collected" value={money(data.totals.collected_cents, cur)} tone="good" />
             <Tile label="Outstanding" value={money(data.totals.outstanding_cents, cur)} tone={data.totals.outstanding_cents > 0 ? 'warn' : undefined} />
+            <Tile label="Expenses" value={money(data.totals.expenses_cents, cur)} />
+            <Tile label="Net (collected minus expenses)" value={money(data.totals.net_cents, cur)} tone={data.totals.net_cents < 0 ? 'warn' : 'good'} />
+          </section>
+
+          <section className={card}>
+            <h2 className="font-semibold text-navy">Doctors: visits and no-shows</h2>
+            <table className="mt-3 w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="py-1">Doctor</th><th className="text-right">Visits</th><th className="text-right">Completed</th><th className="text-right">No-shows</th><th className="text-right">No-show rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data.doctor_stats ?? []).map((d) => (
+                  <tr key={d.name} className="border-t border-slate-100">
+                    <td className="py-1.5">{d.name}</td><td className="text-right tabular">{d.visits}</td><td className="text-right tabular">{d.completed}</td>
+                    <td className="text-right tabular">{d.no_show}</td><td className="text-right tabular">{d.no_show_rate}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
 
           <div className="grid gap-6 md:grid-cols-2">

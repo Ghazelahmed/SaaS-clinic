@@ -21,7 +21,8 @@ export async function listCatalogue(clinicId: string) {
     .from('services')
     .select('id, name, department_id, duration_minutes, price_cents, currency, active')
     .eq('clinic_id', clinicId).order('name'));
-  return { departments, doctors, services };
+  const { data: clinic } = await db().from('clinics').select('currency').eq('id', clinicId).single();
+  return { departments, doctors, services, currency: (clinic?.currency as string | undefined) ?? 'DZD' };
 }
 
 /** The department must belong to this clinic. The database also enforces it, but this gives a clear message. */
@@ -54,9 +55,12 @@ export async function saveService(clinicId: string, id: string | null, raw: Reco
   const v = checkService(raw);
   if (!v.ok) throw new CatalogueError(v.error);
   await requireDepartment(clinicId, v.value.department_id);
+  // The price unit is set once for the clinic, never per service.
+  const { data: clinic } = await db().from('clinics').select('currency').eq('id', clinicId).single();
+  const row = { ...v.value, currency: (clinic?.currency as string | undefined) ?? 'DZD' };
   const q = id
-    ? db().from('services').update(v.value).eq('id', id).eq('clinic_id', clinicId).select().single()
-    : db().from('services').insert({ ...v.value, clinic_id: clinicId }).select().single();
+    ? db().from('services').update(row).eq('id', id).eq('clinic_id', clinicId).select().single()
+    : db().from('services').insert({ ...row, clinic_id: clinicId }).select().single();
   const { data, error } = await q;
   if (error) friendly(error);
   return data;

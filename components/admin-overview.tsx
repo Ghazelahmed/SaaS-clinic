@@ -56,6 +56,7 @@ export default function AdminOverview({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [absentFor, setAbsentFor] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [untilDate, setUntilDate] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -81,10 +82,10 @@ export default function AdminOverview({ slug }: { slug: string }) {
     try {
       const r = await staffFetch('/api/admin/absences', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clinic: slug, doctor_id: doctor.id, date: data.date, reason }),
+        body: JSON.stringify({ clinic: slug, doctor_id: doctor.id, date: data.date, until: untilDate || data.date, reason }),
       });
       if (!r.ok) { const j = await r.json().catch(() => ({})); setError(j.message ?? 'Could not save the absence.'); return; }
-      setAbsentFor(null); setReason('');
+      setAbsentFor(null); setReason(''); setUntilDate('');
       await load();
     } finally { setBusy(false); }
   }
@@ -143,7 +144,7 @@ export default function AdminOverview({ slug }: { slug: string }) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-navy">{d.name}</p>
-                    <p className="truncate text-xs text-slate-500">{[d.speciality, d.department, d.room && `Room ${d.room}`].filter(Boolean).join(' · ')}</p>
+                    <p className="truncate text-xs text-slate-500">{[d.speciality || d.department, d.room && `Room ${d.room}`].filter(Boolean).join(' · ')}</p>
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${tone.cls}`}>{tone.label}</span>
                 </div>
@@ -183,8 +184,12 @@ export default function AdminOverview({ slug }: { slug: string }) {
                     <span className="flex w-full flex-wrap items-center gap-2">
                       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)"
                         className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+                      <label className="flex items-center gap-1 text-xs text-slate-500">Until
+                        <input type="date" value={untilDate} min={data?.date} onChange={(e) => setUntilDate(e.target.value)}
+                          className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+                      </label>
                       <button disabled={busy} onClick={() => markAbsent(d)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Save</button>
-                      <button onClick={() => { setAbsentFor(null); setReason(''); }} className="text-xs text-slate-500">Cancel</button>
+                      <button onClick={() => { setAbsentFor(null); setReason(''); setUntilDate(''); }} className="text-xs text-slate-500">Cancel</button>
                     </span>
                   ) : (
                     <button onClick={() => setAbsentFor(d.id)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50">

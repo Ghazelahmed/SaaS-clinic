@@ -3,6 +3,7 @@ import { db } from './supabase';
 import { CatalogueError } from './catalogue-admin';
 import type { StaffRole } from './auth';
 import { normalizePhone } from './phone';
+import { isCurrency } from './currency';
 
 const ROLES: StaffRole[] = ['owner', 'admin', 'receptionist', 'doctor'];
 const MANAGER_ROLES: StaffRole[] = ['owner', 'admin'];
@@ -19,7 +20,7 @@ function assertOk<T>(res: { data: T; error: { message: string } | null }): T {
 /* ---------- Clinic profile ---------- */
 
 export async function getProfile(clinicId: string) {
-  return assertOk(await db().from('clinics').select('name, logo_url, phone').eq('id', clinicId).single());
+  return assertOk(await db().from('clinics').select('name, logo_url, phone, currency').eq('id', clinicId).single());
 }
 
 export async function saveProfile(clinicId: string, raw: Record<string, unknown>) {
@@ -33,12 +34,24 @@ export async function saveProfile(clinicId: string, raw: Record<string, unknown>
   const phone = rawPhone ? normalizePhone(rawPhone) : null;
   if (rawPhone && !phone) throw new CatalogueError('Enter a valid phone number, for example +213 555 123 456 or 0555 12 34 56');
 
-  return assertOk(await db()
+  const currency = raw.currency === undefined ? null : String(raw.currency).trim().toUpperCase();
+  if (currency !== null && !isCurrency(currency)) throw new CatalogueError('Choose a currency from the list');
+
+  const patch: Record<string, unknown> = { name, logo_url: logo || null, phone };
+  if (currency) patch.currency = currency;
+  const saved = assertOk(await db()
     .from('clinics')
-    .update({ name, logo_url: logo || null, phone })
+    .update(patch)
     .eq('id', clinicId)
-    .select('name, logo_url, phone')
+    .select('name, logo_url, phone, currency')
     .single());
+
+  // One unit for the whole clinic: every service takes the clinic's currency.
+  if (currency) {
+    const { error } = await db().from('services').update({ currency }).eq('clinic_id', clinicId);
+    if (error) throw error;
+  }
+  return saved;
 }
 
 /* ---------- Staff ---------- */

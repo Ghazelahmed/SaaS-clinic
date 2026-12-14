@@ -25,7 +25,7 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
 
   const [{ data: visits, error }, { data: doctors }, { data: services }, { data: departments }] = await Promise.all([
     db().from('appointments')
-      .select('id, doctor_id, service_id, status, source, starts_at, patient_name, patient_phone')
+      .select('id, doctor_id, service_id, status, source, starts_at, patient_name, patient_phone, discount_cents')
       .eq('clinic_id', clinic.id).gte('starts_at', start).lt('starts_at', end).order('starts_at'),
     db().from('doctors').select('id, full_name, speciality, department_id').eq('clinic_id', clinic.id),
     db().from('services').select('id, name, department_id, price_cents, currency').eq('clinic_id', clinic.id),
@@ -75,7 +75,7 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
     const svc = serviceById.get(v.service_id);
     const deptName = svc ? deptById.get(svc.department_id) ?? '—' : '—';
     const billed = !NOT_BILLED.has(v.status);
-    const price = svc?.price_cents ?? 0;
+    const price = Math.max(0, (svc?.price_cents ?? 0) - (v.discount_cents ?? 0));
     const paid = paidByVisit.get(v.id) ?? 0;
     const due = billed ? Math.max(0, price - paid) : 0;
     if (svc) currency = svc.currency;
@@ -107,11 +107,35 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
     });
   }
 
+  const { data: expenseRows, error: expError } = await db()
+    .from('expenses').select('expense_date, category, amount_cents, note')
+    .eq('clinic_id', clinic.id).gte('expense_date', from).lte('expense_date', to).order('expense_date');
+  if (expError) throw expError;
+  const expensesCents = (expenseRows ?? []).reduce((sum, e) => sum + e.amount_cents, 0);
+
+  // Per doctor: how many visits were kept, and how many patients did not come.
+  const doctorStatsMap = new Map<string, { name: string; visits: number; completed: number; no_show: number }>();
+  for (const r of rows) {
+    const cur = doctorStatsMap.get(r.doctor) ?? { name: r.doctor, visits: 0, completed: 0, no_show: 0 };
+    if (r.status !== 'canceled') cur.visits += 1;
+    if (r.status === 'completed') cur.completed += 1;
+    if (r.status === 'no_show') cur.no_show += 1;
+    doctorStatsMap.set(r.doctor, cur);
+  }
+  const doctor_stats = [...doctorStatsMap.values()]
+    .map((d) => ({ ...d, no_show_rate: d.completed + d.no_show > 0 ? Math.round((d.no_show / (d.completed + d.no_show)) * 100) : 0 }))
+    .sort((a, b) => b.visits - a.visits);
+
   const sortGroups = (m: Map<string, Group>) => [...m.values()].sort((a, b) => b.expected_cents - a.expected_cents);
   return {
+    doctor_stats,
+    expenses: expenseRows ?? [],
     currency,
     range: { from, to, timezone: clinic.timezone },
-    totals: { visits: rows.length, expected_cents: expected, collected_cents: collected, outstanding_cents: outstanding },
+    totals: {
+      visits: rows.length, expected_cents: expected, collected_cents: collected, outstanding_cents: outstanding,
+      expenses_cents: expensesCents, net_cents: collected - expensesCents,
+    },
     by_status: byStatus,
     by_method: Object.fromEntries(methodTotals),
     by_doctor: sortGroups(byDoctor),

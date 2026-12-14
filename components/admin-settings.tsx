@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, sanitizeSettings, type ClinicSettings } from '@/lib/s
 import { StaffSignIn } from './staff-sign-in';
 import { readSession, staffFetch } from '@/lib/staff-session';
 
-type Section = 'tv' | 'booking' | 'reception';
+type Section = 'tv' | 'booking' | 'reception' | 'printing';
 
 // Defined at module level so React keeps the same component identity across renders.
 // (Declaring them inside the page would remount them on every keystroke and drop focus.)
@@ -154,6 +154,22 @@ export default function AdminSettings({ slug }: { slug: string }) {
           <Select label="Minimum notice (minutes)" value={s.booking.minLeadMinutes} options={[0, 15, 30, 60, 120, 240]} onChange={(v) => setField('booking', 'minLeadMinutes', v)} />
           <Select label="Book up to (days ahead)" value={s.booking.maxDaysAhead} options={[7, 14, 30, 60, 90, 180]} onChange={(v) => setField('booking', 'maxDaysAhead', v)} />
         </div>
+      </Card>
+
+      <Card title="Queue tickets" onReset={() => resetSection('printing')}>
+        <label className="block space-y-1 text-sm">
+          <span className="text-slate-600">Heading above the clinic name (optional)</span>
+          <input value={s.printing.headerText} maxLength={60} onChange={(e) => setField('printing', 'headerText', e.target.value)}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+        </label>
+        <label className="mt-3 block space-y-1 text-sm">
+          <span className="text-slate-600">Paper width</span>
+          <select value={s.printing.paperWidth} onChange={(e) => setField('printing', 'paperWidth', Number(e.target.value))}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <option value={80}>80 mm</option>
+            <option value={58}>58 mm</option>
+          </select>
+        </label>
       </Card>
 
       <Card title="Reception" onReset={() => resetSection('reception')}>

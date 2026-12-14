@@ -14,7 +14,7 @@ interface Service {
   id: string; name: string; department_id: string; duration_minutes: number;
   price_cents: number; currency: string; active: boolean;
 }
-interface Catalogue { departments: Dept[]; doctors: Doctor[]; services: Service[] }
+interface Catalogue { departments: Dept[]; doctors: Doctor[]; services: Service[]; currency: string }
 
 type Kind = 'department' | 'doctor' | 'service';
 type Save = (kind: Kind, id: string | null, values: Record<string, unknown>) => Promise<boolean>;
@@ -95,13 +95,18 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
   return (
     <div className="mx-auto max-w-5xl space-y-8 p-6 md:p-8">
       <header>
-        <p className="text-xs uppercase tracking-[0.2em] text-brand">Admin</p>
-        <h1 className="text-2xl font-semibold text-navy">Departments, doctors, services and working hours</h1>
+        <h1 className="text-2xl font-semibold text-navy">Departments, doctors and services</h1>
         <p className="mt-1 text-sm text-slate-500">
           Hours use 24-hour time, for example 09:00-13:00, 14:00-18:00. Leave a day empty when the doctor does not work.
           Changes apply to new bookings straight away.
         </p>
       </header>
+
+      {data && (
+        <p className="rounded-xl bg-slate-100 p-3 text-sm text-slate-700">
+          All prices are in <strong>{data.currency}</strong>. To change the unit, go to Clinic &amp; staff. It applies to every service.
+        </p>
+      )}
 
       {msg && (
         <p role="status" className={`rounded-xl p-3 text-sm ${msg.kind === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>
@@ -135,9 +140,9 @@ export default function AdminCatalogue({ slug }: { slug: string }) {
           <section className="space-y-4">
             <h2 className="text-lg font-semibold">Services</h2>
             {data.services.map((s) => (
-              <ServiceCard key={s.id} service={s} departments={data.departments} onSave={save} onRemove={remove} />
+              <ServiceCard key={s.id} service={s} departments={data.departments} currency={data.currency} onSave={save} onRemove={remove} />
             ))}
-            <ServiceCard service={null} departments={data.departments} onSave={save} onRemove={remove} />
+            <ServiceCard service={null} departments={data.departments} currency={data.currency} onSave={save} onRemove={remove} />
           </section>
         </>
       )}
@@ -250,14 +255,13 @@ function DoctorCard({ doctor, departments, onSave, onRemove }: {
   );
 }
 
-function ServiceCard({ service, departments, onSave, onRemove }: {
-  service: Service | null; departments: Dept[]; onSave: Save; onRemove: Remove;
+function ServiceCard({ service, departments, currency, onSave, onRemove }: {
+  service: Service | null; departments: Dept[]; currency: string; onSave: Save; onRemove: Remove;
 }) {
   const [name, setName] = useState(service?.name ?? '');
   const [dept, setDept] = useState(service?.department_id ?? departments[0]?.id ?? '');
   const [duration, setDuration] = useState(String(service?.duration_minutes ?? 30));
   const [price, setPrice] = useState(service ? String(service.price_cents / 100) : '0');
-  const [currency, setCurrency] = useState(service?.currency ?? 'DZD');
   const [active, setActive] = useState(service?.active ?? true);
   const [saving, setSaving] = useState(false);
 
@@ -265,7 +269,7 @@ function ServiceCard({ service, departments, onSave, onRemove }: {
     e.preventDefault();
     setSaving(true);
     const ok = await onSave('service', service?.id ?? null, {
-      name, department_id: dept, duration_minutes: Number(duration), price: Number(price), currency, active,
+      name, department_id: dept, duration_minutes: Number(duration), price: Number(price), active,
     });
     setSaving(false);
     if (ok && !service) { setName(''); setPrice('0'); }
@@ -279,7 +283,7 @@ function ServiceCard({ service, departments, onSave, onRemove }: {
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
         </label>
       </div>
-      <div className="grid gap-3 md:grid-cols-5">
+      <div className="grid gap-3 md:grid-cols-4">
         <label className="space-y-1 text-sm md:col-span-2">Name
           <input className={input} required minLength={2} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
@@ -291,11 +295,8 @@ function ServiceCard({ service, departments, onSave, onRemove }: {
         <label className="space-y-1 text-sm">Duration (min)
           <input className={input} type="number" min={5} max={480} value={duration} onChange={(e) => setDuration(e.target.value)} />
         </label>
-        <label className="space-y-1 text-sm">Price
+        <label className="space-y-1 text-sm">Price ({currency})
           <input className={input} type="number" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
-        </label>
-        <label className="space-y-1 text-sm">Currency
-          <input className={input} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} />
         </label>
       </div>
       <div className="mt-4 flex gap-2">

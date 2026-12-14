@@ -4,6 +4,7 @@ import { handleError, noStore } from '@/lib/http';
 import { requireStaff, callerAt, MANAGERS } from '@/lib/auth';
 import { CatalogueError } from '@/lib/catalogue-admin';
 import { listStaff, createStaff, assignLogin, updateStaff, removeStaff } from '@/lib/clinic-admin';
+import { logAudit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,23 +43,37 @@ async function act(req: Request, status: number, run: (clinicId: string, actor: 
 
 /** Adds a person by name, optionally with a login. With row_id, gives a login to someone already listed. */
 export async function POST(req: Request) {
-  return act(req, 201, (clinicId, actor, b) => {
+  return act(req, 201, async (clinicId, actor, b) => {
     const values = (b.values ?? {}) as Record<string, unknown>;
-    if (typeof b.row_id === 'string') return assignLogin(clinicId, actor, { ...values, row_id: b.row_id });
-    return createStaff(clinicId, actor, values);
+    const name = String(values.full_name ?? values.email ?? 'someone');
+    if (typeof b.row_id === 'string') {
+      const row = await assignLogin(clinicId, actor, { ...values, row_id: b.row_id });
+      await logAudit(clinicId, actor.userId, 'staff.login', `gave ${name} a login`);
+      return row;
+    }
+    const row = await createStaff(clinicId, actor, values);
+    await logAudit(clinicId, actor.userId, 'staff.add', `added ${name} as ${String(values.role ?? 'receptionist')}`);
+    return row;
   });
 }
 
 export async function PATCH(req: Request) {
-  return act(req, 200, (clinicId, actor, b) => {
+  return act(req, 200, async (clinicId, actor, b) => {
     if (typeof b.id !== 'string') throw new CatalogueError('Missing id');
-    return updateStaff(clinicId, actor, b.id, (b.values ?? {}) as Record<string, unknown>);
+    const values = (b.values ?? {}) as Record<string, unknown>;
+    const result = await updateStaff(clinicId, actor, b.id, values);
+    const changed = ['role', 'full_name', 'password', 'doctor_id'].filter((k) => k in values && k !== 'password');
+    const note = 'password' in values ? ' and changed a password' : '';
+    await logAudit(clinicId, actor.userId, 'staff.update', `updated a staff member (${changed.join(', ') || 'details'})${note}`);
+    return result;
   });
 }
 
 export async function DELETE(req: Request) {
-  return act(req, 200, (clinicId, actor, b) => {
+  return act(req, 200, async (clinicId, actor, b) => {
     if (typeof b.id !== 'string') throw new CatalogueError('Missing id');
-    return removeStaff(clinicId, actor, b.id);
+    const result = await removeStaff(clinicId, actor, b.id);
+    await logAudit(clinicId, actor.userId, 'staff.remove', 'removed a staff member');
+    return result;
   });
 }

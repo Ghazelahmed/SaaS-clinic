@@ -1,10 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { StaffSignIn } from './staff-sign-in';
-import AdminCatalogue from './admin-catalogue';
 import { readSession, staffFetch } from '@/lib/staff-session';
+import { CURRENCIES, DEFAULT_CURRENCY } from '@/lib/currency';
 
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
 
@@ -12,6 +11,7 @@ const input = 'w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm';
 const card = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 const button = 'rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50';
 const ghost = 'rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50';
+const select = 'rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm';
 
 /** Parses the JSON error message from a failed request. */
 async function errorText(r: Response, fallback: string) {
@@ -20,7 +20,7 @@ async function errorText(r: Response, fallback: string) {
   return typeof j.message === 'string' ? j.message : fallback;
 }
 
-/** One gate for the whole admin page: sign in once, then show the clinic profile, staff and catalogue. */
+/** Clinic profile and staff accounts. The shell already checks the sign-in. */
 export function AdminClinic({ slug }: { slug: string }) {
   const [checked, setChecked] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
@@ -30,13 +30,9 @@ export function AdminClinic({ slug }: { slug: string }) {
   if (!signedIn) return <StaffSignIn title="Admin sign-in" onSignedIn={() => setSignedIn(true)} />;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 p-6">
-      <nav className="flex gap-3 text-sm">
-        <Link href="/admin/visits" className={ghost}>Visits and payments</Link>
-      </nav>
+    <div className="mx-auto max-w-5xl space-y-8 p-6 md:p-8">
       <ClinicProfile slug={slug} />
       <StaffAccounts slug={slug} />
-      <AdminCatalogue slug={slug} />
     </div>
   );
 }
@@ -47,6 +43,7 @@ function ClinicProfile({ slug }: { slug: string }) {
   const [name, setName] = useState('');
   const [logo, setLogo] = useState('');
   const [phone, setPhone] = useState('');
+  const [currency, setCurrency] = useState<string>(DEFAULT_CURRENCY);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
 
@@ -55,7 +52,7 @@ function ClinicProfile({ slug }: { slug: string }) {
       .then(async (r) => {
         if (!r.ok) { setMsg({ kind: 'err', text: await errorText(r, 'Could not load the clinic profile.') }); return; }
         const j = await r.json();
-        setName(j.name ?? ''); setLogo(j.logo_url ?? ''); setPhone(j.phone ?? '');
+        setName(j.name ?? ''); setLogo(j.logo_url ?? ''); setPhone(j.phone ?? ''); setCurrency(j.currency ?? DEFAULT_CURRENCY);
       })
       .catch(() => setMsg({ kind: 'err', text: 'Could not load the clinic profile.' }));
   }, [slug]);
@@ -67,12 +64,13 @@ function ClinicProfile({ slug }: { slug: string }) {
       const r = await staffFetch('/api/admin/clinic-profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clinic: slug, values: { name, logo_url: logo, phone } }),
+        body: JSON.stringify({ clinic: slug, values: { name, logo_url: logo, phone, currency } }),
       });
       if (!r.ok) { setMsg({ kind: 'err', text: await errorText(r, 'Save failed') }); return; }
       const j = await r.json();
       setPhone(j.phone ?? '');
-      setMsg({ kind: 'ok', text: 'Clinic details saved. The booking and TV pages show the new name and logo after a refresh.' });
+      setCurrency(j.currency ?? currency);
+      setMsg({ kind: 'ok', text: 'Clinic details saved. Every service now uses the new currency. The booking and TV pages show the new name and logo after a refresh.' });
     } catch {
       setMsg({ kind: 'err', text: 'Save failed. Check your connection and try again.' });
     } finally {
@@ -110,6 +108,13 @@ function ClinicProfile({ slug }: { slug: string }) {
         <label className="space-y-1 text-sm">
           <span className="text-slate-600">Phone (any format, for example 0555 12 34 56)</span>
           <input className={input} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0555 12 34 56" />
+        </label>
+        <label className="space-y-1 text-sm md:col-span-2">
+          <span className="text-slate-600">Currency for all prices</span>
+          <select className={input} value={currency} onChange={(e) => setCurrency(e.target.value)} disabled={busy}>
+            {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.name} ({c.code})</option>)}
+          </select>
+          <span className="block text-xs text-slate-500">One unit for the whole clinic. Changing it updates every service price shown.</span>
         </label>
         <div className="space-y-2 text-sm md:col-span-2">
           <span className="text-slate-600">Logo</span>
@@ -150,6 +155,18 @@ function StaffAccounts({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ full_name: '', email: '', password: '', role: 'receptionist', doctor_id: '' });
   const [loginFor, setLoginFor] = useState<Staff | null>(null);
+
+  async function emailReset(s: Staff) {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await staffFetch('/api/admin/staff/reset', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clinic: slug, id: s.id }),
+      });
+      if (!r.ok) { setMsg({ kind: 'err', text: await errorText(r, 'Could not send the reset email.') }); return; }
+      setMsg({ kind: 'ok', text: `A reset link was emailed to ${s.full_name ?? s.email ?? 'them'}. It opens a page where they choose a new password.` });
+    } finally { setBusy(false); }
+  }
   const [login, setLogin] = useState({ email: '', password: '' });
   const [resetFor, setResetFor] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -273,12 +290,12 @@ function StaffAccounts({ slug }: { slug: string }) {
                   {s.doctor_id ? ' · linked to a doctor' : ''}
                 </p>
               </div>
-              <select className={input + ' w-auto'} value={s.role} disabled={busy}
+              <select className={select} value={s.role} disabled={busy}
                 onChange={(e) => changeRole(s, e.target.value, s.doctor_id)}>
                 {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
               </select>
               {s.role === 'doctor' && (
-                <select className={input + ' w-auto'} value={s.doctor_id ?? ''} disabled={busy}
+                <select className={select} value={s.doctor_id ?? ''} disabled={busy}
                   onChange={(e) => changeRole(s, 'doctor', e.target.value)}>
                   <option value="">Choose doctor</option>
                   {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
@@ -286,6 +303,9 @@ function StaffAccounts({ slug }: { slug: string }) {
               )}
               {!s.has_login && (
                 <button className={ghost} disabled={busy} onClick={() => { setLoginFor(s); setLogin({ email: '', password: '' }); }}>Give login</button>
+              )}
+              {s.has_login && (
+                <button className={ghost} disabled={busy} onClick={() => emailReset(s)}>Email reset link</button>
               )}
               {s.has_login && (resetFor === s.id ? (
                 <span className="flex items-center gap-2">

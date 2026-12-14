@@ -9,10 +9,12 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test lib/*.test.ts lib/*/*.test.ts",
-    "migrate": "node scripts/migrate.mjs"
+    "migrate": "node scripts/migrate.mjs",
+    "test:routes": "node --conditions=react-server --import tsx --test tests/routes.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "exceljs": "^4.4.0",
     "lucide-react": "^0.460.0",
     "next": "^16.5.1",
     "pg": "^8.23.1",

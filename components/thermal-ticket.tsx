@@ -18,7 +18,7 @@ export interface TicketPrint {
 }
 
 /** 80mm receipt. Rendered in a modal; the print rules in globals.css show only this block. */
-export default function ThermalTicket({ ticket, trackingBase }: { ticket: TicketPrint; trackingBase: string }) {
+export default function ThermalTicket({ ticket, trackingBase, printing }: { ticket: TicketPrint; trackingBase: string; printing?: { headerText: string; paperWidth: 58 | 80 } }) {
   const { t, intlTag, dir } = useI18n();
   const [qr, setQr] = useState<string | null>(null);
 
@@ -33,7 +33,8 @@ export default function ThermalTicket({ ticket, trackingBase }: { ticket: Ticket
   } as Intl.DateTimeFormatOptions);
 
   return (
-    <div dir={dir} className="thermal-print p-3 text-[12px] leading-snug">
+    <div dir={dir} className="thermal-print p-3 text-[12px] leading-snug" style={{ width: `${printing?.paperWidth ?? 80}mm` }}>
+      {printing?.headerText && <p className="text-center text-[11px] uppercase">{printing.headerText}</p>}
       <p className="text-center text-sm font-bold">{ticket.clinicName}</p>
       <p className="text-center text-[11px]">{ticket.departmentName}</p>
       <hr className="my-2 border-dashed border-black" />

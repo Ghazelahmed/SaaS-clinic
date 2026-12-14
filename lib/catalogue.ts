@@ -100,7 +100,6 @@ export interface ServiceInput {
   department_id: string;
   duration_minutes: number;
   price_cents: number;
-  currency: string;
   active: boolean;
 }
 
@@ -113,12 +112,11 @@ export function checkService(v: Record<string, unknown>): Result<ServiceInput> {
   if (!duration.ok) return duration;
   const price = Number(v.price ?? 0);
   if (!Number.isFinite(price) || price < 0 || price > 10_000_000) return { ok: false, error: 'Price must be 0 or more' };
-  const currency = typeof v.currency === 'string' && /^[A-Za-z]{3}$/.test(v.currency) ? v.currency.toUpperCase() : 'EUR';
   return {
     ok: true,
     value: {
       name: name.value, department_id: deptId, duration_minutes: duration.value,
-      price_cents: Math.round(price * 100), currency, active: v.active !== false,
+      price_cents: Math.round(price * 100), active: v.active !== false,
     },
   };
 }

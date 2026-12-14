@@ -5,6 +5,8 @@ import { Ban, Check, Loader2, LogOut, Printer, UserCheck, Users, X } from 'lucid
 import ThermalTicket, { type TicketPrint } from './thermal-ticket';
 import LocaleSwitcher from './locale-switcher';
 import { useI18n } from './i18n-provider';
+import CashDrawer from './cash-drawer';
+import MoveVisit from './move-visit';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { StaffSignIn } from './staff-sign-in';
 import { readSession, signOut as endStaffSession, staffFetch } from '@/lib/staff-session';
@@ -20,6 +22,8 @@ interface Appt {
   doctor_id: string;
   patient_name: string;
   patient_phone: string | null;
+  patient_confirmed_at: string | null;
+  modify_requested_at: string | null;
   status: 'scheduled' | 'checked_in' | 'in_consultation' | 'completed' | 'canceled' | 'no_show';
   starts_at: string;
   services: { name: string } | null;
@@ -68,6 +72,7 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
 
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [recSettings, setRecSettings] = useState<{ showPatientPhone: boolean; showEstWait: boolean }>({ showPatientPhone: true, showEstWait: true });
+  const [printCfg, setPrintCfg] = useState<{ headerText: string; paperWidth: 58 | 80 }>({ headerText: '', paperWidth: 80 });
   const [appts, setAppts] = useState<Appt[]>([]);
   const [queue, setQueue] = useState<QueueRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +86,7 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
   const [wPriority, setWPriority] = useState<'normal' | 'urgent'>('normal');
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState<TicketPrint | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
 
   useEffect(() => {
     setSignedIn(!!readSession());
@@ -114,12 +120,23 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (!signedIn) return;
-    fetch(`/api/catalogue?clinic=${slug}`).then((r) => r.json()).then((c: Catalogue) => {
-      setCatalogue(c);
-      if (c.departments[0]) setWDept((d) => d || c.departments[0].id);
-    });
-    api<{ settings: { reception: { showPatientPhone: boolean; showEstWait: boolean } } }>(`/api/admin/settings?clinic=${slug}`)
-      .then((r) => setRecSettings(r.settings.reception))
+    fetch(`/api/catalogue?clinic=${slug}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c: Catalogue | null) => {
+        // Only accept a real catalogue; an error body must never reach the render.
+        if (!c || !Array.isArray(c.doctors) || !Array.isArray(c.departments) || !c.clinic) {
+          setError(t('rec.requestFailed'));
+          return;
+        }
+        setCatalogue(c);
+        if (c.departments[0]) setWDept((d) => d || c.departments[0].id);
+      })
+      .catch(() => setError(t('rec.requestFailed')));
+    api<{ settings?: { reception?: { showPatientPhone: boolean; showEstWait: boolean }; printing?: { headerText: string; paperWidth: 58 | 80 } } }>(`/api/admin/settings?clinic=${slug}`)
+      .then((r) => {
+        if (r.settings?.reception) setRecSettings(r.settings.reception);
+        if (r.settings?.printing) setPrintCfg(r.settings.printing);
+      })
       .catch(() => { /* keep defaults */ });
     refresh();
     const id = setInterval(refresh, 5000);
@@ -235,7 +252,11 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
                   <li key={a.id} className="flex flex-wrap items-center gap-3 py-2.5">
                     <span className="tabular w-14 text-sm font-semibold text-slate-700">{clock(a.starts_at)}</span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{a.patient_name}</p>
+                      <p className="truncate font-medium">
+                        {a.patient_name}
+                        {a.modify_requested_at && <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">{t('rec.changeRequested')}</span>}
+                        {!a.modify_requested_at && a.patient_confirmed_at && <span className="ms-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{t('rec.confirmed')}</span>}
+                      </p>
                       <p className="truncate text-xs text-slate-500" dir="ltr">{a.services?.name ?? '—'}{recSettings.showPatientPhone && ` · ${a.patient_phone}`}</p>
                     </div>
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_STYLE[a.status]}`}>
@@ -247,6 +268,13 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"><UserCheck size={13} /> {t('rec.checkIn')}</button>
                         <button disabled={busy} onClick={() => run(t('rec.toast.canceled'), () => api(`/api/appointments/${a.id}`, { method: 'PATCH', body: { clinic: slug, action: 'cancel' } }))}
                           className="inline-flex items-center gap-1 rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 disabled:opacity-50"><Ban size={13} /> {t('rec.cancel')}</button>
+                        <button disabled={busy} onClick={() => setMovingId(movingId === a.id ? null : a.id)}
+                          className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 disabled:opacity-50">{t('rec.move')}</button>
+                      </div>
+                    )}
+                    {movingId === a.id && (
+                      <div className="basis-full">
+                        <MoveVisit slug={slug} appointmentId={a.id} onMoved={() => { setMovingId(null); setToast(t('rec.moveDone')); refresh(); }} />
                       </div>
                     )}
                   </li>
@@ -286,6 +314,8 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
             </button>
           </form>
 
+          <CashDrawer slug={slug} />
+
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="mb-3 font-semibold">{t('rec.liveQueue')} <span className="tabular text-sm font-normal text-slate-500">({queue.length})</span></h2>
             {queue.length === 0 && <p className="text-sm text-slate-400">{t('rec.queueEmpty')}</p>}
@@ -319,7 +349,7 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
               <p className="font-semibold">{t('rec.ticketReady')}</p>
               <button onClick={() => setPrinting(null)} aria-label={t('booking.close')} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
             </div>
-            <ThermalTicket ticket={printing} trackingBase={typeof window !== 'undefined' ? window.location.origin : ''} />
+            <ThermalTicket ticket={printing} printing={printCfg} trackingBase={typeof window !== 'undefined' ? window.location.origin : ''} />
             <div className="no-print mt-4 flex gap-2">
               <button onClick={() => window.print()} className="flex-1 rounded-lg bg-brand py-2 font-semibold text-white">{t('rec.print')}</button>
               <button onClick={() => setPrinting(null)} className="rounded-lg border border-slate-200 px-4 py-2">{t('rec.done')}</button>

@@ -47,7 +47,7 @@ test('service: price becomes cents, negative price refused', () => {
   const ok = checkService({ ...base, price: 2500.5 });
   assert.ok(ok.ok);
   assert.equal(ok.value.price_cents, 250050);
-  assert.equal(ok.value.currency, 'DZD');
+  assert.equal('currency' in ok.value, false); // the unit comes from the clinic
   assert.equal(checkService({ ...base, price: -1 }).ok, false);
 });
 

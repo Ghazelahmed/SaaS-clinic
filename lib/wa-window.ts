@@ -16,3 +16,22 @@ export function isWithinReplyWindow(startsAt: Date, now: Date, timezone: string)
   if (localDay(startsAt, timezone) !== localDay(now, timezone)) return false;
   return now.getTime() <= startsAt.getTime() - REPLY_CUTOFF_HOURS * 3600_000;
 }
+
+/** Reminders are not sent before this hour of the clinic's day, unless the visit is close. */
+export const REMINDER_EARLIEST_HOUR = 8;
+
+/** The hour (0-23) of an instant in the clinic's time zone. */
+export function localHour(instant: Date, timezone: string): number {
+  return Number(new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }).format(instant));
+}
+
+/**
+ * True when the visit-day reminder should go out now. It goes out only inside the reply window,
+ * so its Confirm, Cancel and Modify buttons always work. From REMINDER_EARLIEST_HOUR onwards,
+ * or earlier when the visit starts within 8 hours.
+ */
+export function reminderDue(startsAt: Date, now: Date, timezone: string): boolean {
+  if (!isWithinReplyWindow(startsAt, now, timezone)) return false;
+  const closeToVisit = startsAt.getTime() - now.getTime() < 8 * 3600_000;
+  return closeToVisit || localHour(now, timezone) >= REMINDER_EARLIEST_HOUR;
+}
