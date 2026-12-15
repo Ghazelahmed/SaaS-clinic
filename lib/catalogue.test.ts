@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRanges, formatRanges, workingHoursFromTexts, textsFromWorkingHours, checkDoctor, checkService } from './catalogue';
+import { parseRanges, formatRanges, workingHoursFromTexts, textsFromWorkingHours, checkDoctor, checkService, fillDays } from './catalogue';
 
 const DEPT = '00000000-0000-4000-8000-0000000000d1';
 
@@ -53,4 +53,10 @@ test('service: price becomes cents, negative price refused', () => {
 
 test('service: duration limited to 5 to 480 minutes', () => {
   assert.equal(checkService({ name: 'Long', department_id: DEPT, duration_minutes: 481, price: 0 }).ok, false);
+});
+
+test('fillDays copies one value into the chosen days only', () => {
+  const base = ['', '09:00-12:00', '', '', '', '', ''];
+  assert.deepEqual(fillDays(base, '08:00-12:00', [1, 2, 3, 4, 5]), ['', '08:00-12:00', '08:00-12:00', '08:00-12:00', '08:00-12:00', '08:00-12:00', '']);
+  assert.deepEqual(fillDays(base, '10:00-11:00', [0, 1, 2, 3, 4, 5, 6]).every((x) => x === '10:00-11:00'), true);
 });

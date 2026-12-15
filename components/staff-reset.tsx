@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useI18n } from './i18n-provider';
+import LocaleSwitcher from './locale-switcher';
 
 const input = 'w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm';
 
@@ -48,7 +49,10 @@ export function StaffReset() {
 
   return (
     <main dir={dir} className="mx-auto max-w-md p-6 md:p-10">
-      <h1 className="text-2xl font-semibold text-navy">{t('reset.title')}</h1>
+      <div className="flex items-start justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-navy">{t('reset.title')}</h1>
+        <LocaleSwitcher />
+      </div>
       {token === null ? (
         <p className="mt-4 text-slate-500">{t('reset.loading')}</p>
       ) : token === '' ? (

@@ -1,3 +1,4 @@
+import { isPriority } from '@/lib/priority';
 import { NextResponse } from 'next/server';
 import { getClinicBySlug } from '@/lib/supabase';
 import { handleError, noStore } from '@/lib/http';
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
       patientIdNumber: String(b.patientIdNumber ?? ''),
       patientAge: b.patientAge ?? '',
       patientPhone: b.patientPhone ? String(b.patientPhone) : null,
-      priority: b.priority === 'urgent' ? 'urgent' : 'normal',
+      priority: isPriority(b.priority) ? b.priority : 'normal',
     });
     return NextResponse.json({ ticket }, { status: 201, headers: noStore });
   } catch (e) {

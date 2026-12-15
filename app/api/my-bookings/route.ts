@@ -4,7 +4,7 @@ import { handleError, noStore } from '@/lib/http';
 import { db, getClinicBySlug } from '@/lib/supabase';
 import { BookingError, cancelAppointment, freeSlotsForVisit, rescheduleAppointment } from '@/lib/bookings';
 import { checkOtp } from '@/lib/otp';
-import { isWithinReplyWindow, REPLY_CUTOFF_HOURS } from '@/lib/wa-window';
+import { isBeyondChangeCutoff, isWithinReplyWindow, REPLY_CUTOFF_HOURS } from '@/lib/wa-window';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
     if (b.action === 'list') {
       const { data, error } = await db()
         .from('appointments')
-        .select('id, starts_at, services(name), doctors(full_name)')
+        .select('id, starts_at, services(name, name_fr, name_ar), doctors(full_name)')
         .eq('clinic_id', clinic.id)
         .eq('patient_phone', phone)
         .eq('status', 'scheduled')
@@ -54,9 +54,12 @@ export async function POST(req: Request) {
       const visits = (data ?? []).map((a) => ({
         id: a.id,
         startsAt: a.starts_at,
-        service: one(a.services as unknown as { name: string } | { name: string }[] | null)?.name ?? '',
+        service: one(a.services as unknown as { name: string; name_fr?: string | null; name_ar?: string | null } | { name: string; name_fr?: string | null; name_ar?: string | null }[] | null)?.name ?? '',
+        service_fr: one(a.services as unknown as { name: string; name_fr?: string | null; name_ar?: string | null } | { name: string; name_fr?: string | null; name_ar?: string | null }[] | null)?.name_fr ?? null,
+        service_ar: one(a.services as unknown as { name: string; name_fr?: string | null; name_ar?: string | null } | { name: string; name_fr?: string | null; name_ar?: string | null }[] | null)?.name_ar ?? null,
         doctor: one(a.doctors as unknown as { full_name: string } | { full_name: string }[] | null)?.full_name ?? '',
         cancelable: isWithinReplyWindow(new Date(a.starts_at), now, clinic.timezone),
+        changeable: isBeyondChangeCutoff(new Date(a.starts_at), now),
       }));
       return NextResponse.json({ visits, cutoffHours: REPLY_CUTOFF_HOURS }, { headers: noStore });
     }
@@ -83,7 +86,7 @@ export async function POST(req: Request) {
       const since = new Date(now.getTime() - 365 * 864e5).toISOString();
       const { data, error } = await db()
         .from('appointments')
-        .select('id, starts_at, status, services(name), doctors(full_name)')
+        .select('id, starts_at, status, services(name, name_fr, name_ar), doctors(full_name)')
         .eq('clinic_id', clinic.id)
         .eq('patient_phone', phone)
         .lt('starts_at', now.toISOString())
@@ -95,7 +98,9 @@ export async function POST(req: Request) {
         id: a.id,
         startsAt: a.starts_at,
         status: a.status as string,
-        service: one(a.services as unknown as { name: string } | { name: string }[] | null)?.name ?? '',
+        service: one(a.services as unknown as { name: string; name_fr?: string | null; name_ar?: string | null } | { name: string; name_fr?: string | null; name_ar?: string | null }[] | null)?.name ?? '',
+        service_fr: one(a.services as unknown as { name: string; name_fr?: string | null; name_ar?: string | null } | { name: string; name_fr?: string | null; name_ar?: string | null }[] | null)?.name_fr ?? null,
+        service_ar: one(a.services as unknown as { name: string; name_fr?: string | null; name_ar?: string | null } | { name: string; name_fr?: string | null; name_ar?: string | null }[] | null)?.name_ar ?? null,
         doctor: one(a.doctors as unknown as { full_name: string } | { full_name: string }[] | null)?.full_name ?? '',
       }));
       return NextResponse.json({ visits }, { headers: noStore });
@@ -108,15 +113,15 @@ export async function POST(req: Request) {
         .eq('id', id).eq('clinic_id', clinic.id).eq('patient_phone', phone).maybeSingle();
       if (error) throw error;
       if (!appt || appt.status !== 'scheduled') return NextResponse.json({ error: 'not_found' }, { status: 404, headers: noStore });
-      if (!isWithinReplyWindow(new Date(appt.starts_at), now, clinic.timezone)) {
+      if (!isBeyondChangeCutoff(new Date(appt.starts_at), now)) {
         return NextResponse.json(
-          { error: 'too_late', message: 'You can change a visit only on the day of the visit, up to 3 hours before it. Please call the clinic.' },
+          { error: 'too_late', message: 'A visit can be changed only up to 3 hours before it starts. Please call the clinic.' },
           { status: 409, headers: noStore },
         );
       }
       try {
         if (b.action === 'slots') {
-          return NextResponse.json({ slots: await freeSlotsForVisit(clinic.id, id) }, { headers: noStore });
+          return NextResponse.json({ slots: await freeSlotsForVisit(clinic.id, id, typeof b.date === 'string' ? b.date : undefined) }, { headers: noStore });
         }
         const moved = await rescheduleAppointment(clinic.id, id, String(b.startsAt ?? ''));
         return NextResponse.json({ rescheduled: true, startsAt: moved.startsAt }, { headers: noStore });

@@ -97,6 +97,8 @@ export function checkDoctor(v: Record<string, unknown>): Result<DoctorInput> {
 
 export interface ServiceInput {
   name: string;
+  name_fr: string | null;
+  name_ar: string | null;
   department_id: string;
   duration_minutes: number;
   price_cents: number;
@@ -115,13 +117,20 @@ export function checkService(v: Record<string, unknown>): Result<ServiceInput> {
   return {
     ok: true,
     value: {
-      name: name.value, department_id: deptId, duration_minutes: duration.value,
+      name: name.value, name_fr: optionalName(v.name_fr, 120), name_ar: optionalName(v.name_ar, 120),
+      department_id: deptId, duration_minutes: duration.value,
       price_cents: Math.round(price * 100), active: v.active !== false,
     },
   };
 }
 
-export interface DepartmentInput { name: string; code: string }
+/** Optional translated name. Empty means no translation was entered. */
+function optionalName(v: unknown, max: number): string | null {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return s ? s.slice(0, max) : null;
+}
+
+export interface DepartmentInput { name: string; code: string; name_fr: string | null; name_ar: string | null }
 
 /** A department needs a name and a single letter. The letter prefixes queue numbers, such as D-014. */
 export function checkDepartment(v: Record<string, unknown>): Result<DepartmentInput> {
@@ -129,5 +138,16 @@ export function checkDepartment(v: Record<string, unknown>): Result<DepartmentIn
   if (!name.ok) return name;
   const code = typeof v.code === 'string' ? v.code.trim().toUpperCase() : '';
   if (!/^[A-Z]$/.test(code)) return { ok: false, error: 'The code must be one letter, A to Z. It prefixes queue numbers.' };
-  return { ok: true, value: { name: name.value, code } };
+  return {
+    ok: true,
+    value: { name: name.value, code, name_fr: optionalName(v.name_fr, 60), name_ar: optionalName(v.name_ar, 60) },
+  };
+}
+
+/**
+ * Copies one text value into the chosen days of a week (Sunday = 0).
+ * Used by the doctor editor so one set of hours can fill several days at once.
+ */
+export function fillDays(texts: string[], value: string, days: number[]): string[] {
+  return Array.from({ length: 7 }, (_, d) => (days.includes(d) ? value : (texts[d] ?? '')));
 }

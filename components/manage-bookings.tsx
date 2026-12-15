@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { normalizePhone } from '@/lib/phone';
 import LocaleSwitcher from './locale-switcher';
+import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
 
-interface Visit { id: string; startsAt: string; service: string; doctor: string; cancelable: boolean }
-interface PastVisit { id: string; startsAt: string; status: string; service: string; doctor: string }
+interface Visit { id: string; startsAt: string; service: string; service_fr?: string | null; service_ar?: string | null; doctor: string; cancelable: boolean; changeable: boolean }
+interface PastVisit { id: string; startsAt: string; status: string; service: string; service_fr?: string | null; service_ar?: string | null; doctor: string }
 
 const field = 'w-full rounded-xl border border-slate-300 px-3 py-2';
 
@@ -23,6 +24,7 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [movingId, setMovingId] = useState<string | null>(null);
+  const [moveDate, setMoveDate] = useState('');
   const [freeSlots, setFreeSlots] = useState<string[]>([]);
   const [past, setPast] = useState<PastVisit[]>([]);
 
@@ -68,16 +70,20 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
     setVisits((v) => v.filter((x) => x.id !== id));
   }
 
-  async function openSlots(id: string) {
+  async function loadSlots(id: string, date: string) {
     setBusy(true); setMsg(null);
     const res = await post('/api/my-bookings', {
-      action: 'slots', clinic: clinicSlug, appointmentId: id, patientPhone: cleanPhone(), otpToken: token, otpCode: code,
+      action: 'slots', clinic: clinicSlug, appointmentId: id, date, patientPhone: cleanPhone(), otpToken: token, otpCode: code,
     });
     setBusy(false);
     if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errSlots') }); return; }
     setFreeSlots(res.j.slots ?? []);
+    setMoveDate(date);
     setMovingId(id);
   }
+
+  /** Local calendar day (YYYY-MM-DD) of an instant, as the browser sees it. */
+  const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   async function moveTo(id: string, startsAt: string) {
     setBusy(true); setMsg(null);
@@ -132,20 +138,28 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
           {visits.length === 0 && <p className="text-slate-500">{t('manage.none')}</p>}
           {visits.map((v) => (
             <div key={v.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="font-medium">{v.service} · {v.doctor}</p>
+              <p className="font-medium">{localName({ name: v.service, name_fr: v.service_fr, name_ar: v.service_ar }, locale)} · {v.doctor}</p>
               <p className="text-sm text-slate-500">{when(v.startsAt)}</p>
-              {v.cancelable ? (
+              {v.changeable || v.cancelable ? (
                 <>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button disabled={busy} onClick={() => openSlots(v.id)} className="rounded-xl border border-slate-300 px-3 py-1.5 text-sm text-slate-700 disabled:opacity-60">
-                      {t('manage.change')}
-                    </button>
-                    <button disabled={busy} onClick={() => cancel(v.id)} className="rounded-xl border border-rose-300 px-3 py-1.5 text-sm text-rose-700 disabled:opacity-60">
-                      {t('manage.cancel')}
-                    </button>
+                    {v.changeable && (
+                      <button disabled={busy} onClick={() => loadSlots(v.id, dayOf(new Date(v.startsAt)))} className="rounded-xl border border-slate-300 px-3 py-1.5 text-sm text-slate-700 disabled:opacity-60">
+                        {t('manage.change')}
+                      </button>
+                    )}
+                    {v.cancelable && (
+                      <button disabled={busy} onClick={() => cancel(v.id)} className="rounded-xl border border-rose-300 px-3 py-1.5 text-sm text-rose-700 disabled:opacity-60">
+                        {t('manage.cancel')}
+                      </button>
+                    )}
                   </div>
                   {movingId === v.id && (
                     <div className="mt-3 rounded-xl bg-slate-50 p-3">
+                      <label className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">{t('manage.pickDay')}
+                        <input type="date" className={field} min={dayOf(new Date())} value={moveDate} disabled={busy}
+                          onChange={(e) => e.target.value && loadSlots(v.id, e.target.value)} />
+                      </label>
                       <p className="mb-2 text-xs text-slate-500">{t('manage.freeTimes')}</p>
                       {freeSlots.length === 0 ? (
                         <p className="text-sm text-slate-500">{t('manage.noFree')}</p>
@@ -172,7 +186,7 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
             <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white text-sm">
               {past.map((v) => (
                 <li key={v.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-2.5">
-                  <span>{v.service} · {v.doctor}<br /><span className="text-xs text-slate-500">{when(v.startsAt)}</span></span>
+                  <span>{localName({ name: v.service, name_fr: v.service_fr, name_ar: v.service_ar }, locale)} · {v.doctor}<br /><span className="text-xs text-slate-500">{when(v.startsAt)}</span></span>
                   <span className="text-xs text-slate-600">{t(`manage.status.${v.status}` as Parameters<typeof t>[0])}</span>
                 </li>
               ))}

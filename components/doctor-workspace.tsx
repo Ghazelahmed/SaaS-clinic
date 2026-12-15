@@ -1,5 +1,6 @@
 'use client';
 
+import type { Priority } from '@/lib/priority';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, PhoneCall, UserX } from 'lucide-react';
 import LocaleSwitcher from './locale-switcher';
@@ -11,7 +12,7 @@ interface Ticket {
   id: string;
   queue_code: string;
   patient_name: string;
-  priority: 'normal' | 'urgent';
+  priority: Priority;
   status: string;
   doctor_id: string | null;
 }
@@ -132,6 +133,7 @@ export default function DoctorWorkspace({ slug, doctorId }: { slug: string; doct
             <li key={x.id} className="flex items-center justify-between py-2 text-sm">
               <span><b dir="ltr" className="tabular">{x.queue_code}</b> {x.patient_name}</span>
               {x.priority === 'urgent' && <span className="rounded bg-urgent px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">{t('doc.urgent')}</span>}
+              {x.priority === 'medium' && <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">{t('pri.medium')}</span>}
             </li>
           ))}
           {waiting.length === 0 && <li className="py-2 text-sm text-slate-400">{t('doc.noneWaiting')}</li>}

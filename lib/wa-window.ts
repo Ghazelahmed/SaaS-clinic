@@ -35,3 +35,8 @@ export function reminderDue(startsAt: Date, now: Date, timezone: string): boolea
   const closeToVisit = startsAt.getTime() - now.getTime() < 8 * 3600_000;
   return closeToVisit || localHour(now, timezone) >= REMINDER_EARLIEST_HOUR;
 }
+
+/** True while a patient may still move a visit on the manage page: it is at least REPLY_CUTOFF_HOURS away, on any day. */
+export function isBeyondChangeCutoff(startsAt: Date, now: Date): boolean {
+  return now.getTime() <= startsAt.getTime() - REPLY_CUTOFF_HOURS * 3600_000;
+}

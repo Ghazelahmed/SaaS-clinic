@@ -4,16 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Check, Loader2, LogOut, Printer, UserCheck, Users, X } from 'lucide-react';
 import ThermalTicket, { type TicketPrint } from './thermal-ticket';
 import LocaleSwitcher from './locale-switcher';
+import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
 import CashDrawer from './cash-drawer';
 import MoveVisit from './move-visit';
+import RecordPayment from './record-payment';
+import { printTicketFrame } from '@/lib/print-ticket';
+import { PRIORITIES, type Priority } from '@/lib/priority';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { StaffSignIn } from './staff-sign-in';
 import { readSession, signOut as endStaffSession, staffFetch } from '@/lib/staff-session';
 
 interface Catalogue {
   clinic: { name: string; timezone: string };
-  departments: { id: string; name: string; code: string }[];
+  departments: { id: string; name: string; name_fr?: string | null; name_ar?: string | null; code: string }[];
   doctors: { id: string; department_id: string; full_name: string; room: string | null }[];
 }
 
@@ -26,14 +30,14 @@ interface Appt {
   modify_requested_at: string | null;
   status: 'scheduled' | 'checked_in' | 'in_consultation' | 'completed' | 'canceled' | 'no_show';
   starts_at: string;
-  services: { name: string } | null;
+  services: { name: string; name_fr?: string | null; name_ar?: string | null } | null;
 }
 
 interface QueueRow {
   id: string;
   queue_code: string;
   patient_name: string;
-  priority: 'normal' | 'urgent';
+  priority: Priority;
   status: 'waiting' | 'called' | 'in_consultation' | 'completed' | 'no_show' | 'canceled';
   department_id: string;
   doctor_id: string | null;
@@ -66,7 +70,7 @@ async function api<T>(path: string, init?: { method?: string; body?: unknown }):
 }
 
 export default function ReceptionBoard({ slug }: { slug: string }) {
-  const { t, intlTag, dir } = useI18n();
+  const { t, intlTag, dir, locale } = useI18n();
   const [signedIn, setSignedIn] = useState(false);
   const [checked, setChecked] = useState(false);
 
@@ -83,10 +87,11 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
   const [wAge, setWAge] = useState('');
   const [wDept, setWDept] = useState('');
   const [wDoctor, setWDoctor] = useState('');
-  const [wPriority, setWPriority] = useState<'normal' | 'urgent'>('normal');
+  const [wPriority, setWPriority] = useState<Priority>('normal');
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState<TicketPrint | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
+  const [payingId, setPayingId] = useState<string | null>(null);
 
   useEffect(() => {
     setSignedIn(!!readSession());
@@ -155,7 +160,10 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
   );
 
   const doctorName = (id: string | null) => catalogue?.doctors.find((d) => d.id === id)?.full_name ?? '—';
-  const deptName = (id: string) => catalogue?.departments.find((d) => d.id === id)?.name ?? '';
+  const deptName = (id: string) => {
+    const d = catalogue?.departments.find((x) => x.id === id);
+    return d ? localName(d, locale) : '';
+  };
   const clock = (iso: string) => new Date(iso).toLocaleTimeString(intlTag, {
     hour: '2-digit', minute: '2-digit', timeZone: catalogue?.clinic.timezone, numberingSystem: 'latn',
   } as Intl.DateTimeFormatOptions);
@@ -257,7 +265,7 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
                         {a.modify_requested_at && <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">{t('rec.changeRequested')}</span>}
                         {!a.modify_requested_at && a.patient_confirmed_at && <span className="ms-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{t('rec.confirmed')}</span>}
                       </p>
-                      <p className="truncate text-xs text-slate-500" dir="ltr">{a.services?.name ?? '—'}{recSettings.showPatientPhone && ` · ${a.patient_phone}`}</p>
+                      <p className="truncate text-xs text-slate-500" dir="ltr">{a.services ? localName(a.services, locale) : '—'}{recSettings.showPatientPhone && ` · ${a.patient_phone}`}</p>
                     </div>
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_STYLE[a.status]}`}>
                       {t(`rec.status.${a.status}` as MessageKey)}
@@ -270,6 +278,15 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
                           className="inline-flex items-center gap-1 rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 disabled:opacity-50"><Ban size={13} /> {t('rec.cancel')}</button>
                         <button disabled={busy} onClick={() => setMovingId(movingId === a.id ? null : a.id)}
                           className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 disabled:opacity-50">{t('rec.move')}</button>
+                      </div>
+                    )}
+                    {a.status !== 'canceled' && a.status !== 'no_show' && (
+                      <button disabled={busy} onClick={() => setPayingId(payingId === a.id ? null : a.id)}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 disabled:opacity-50">{t('rec.pay')}</button>
+                    )}
+                    {payingId === a.id && (
+                      <div className="basis-full">
+                        <RecordPayment slug={slug} appointmentId={a.id} onDone={() => { setPayingId(null); setToast(t('rec.payDone')); refresh(); }} />
                       </div>
                     )}
                     {movingId === a.id && (
@@ -294,7 +311,7 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <select value={wDept} onChange={(e) => { setWDept(e.target.value); setWDoctor(''); }} className="rounded-lg border border-slate-200 px-2 py-2 text-sm">
-                {catalogue?.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                {catalogue?.departments.map((d) => <option key={d.id} value={d.id}>{localName(d, locale)}</option>)}
               </select>
               <select value={wDoctor} onChange={(e) => setWDoctor(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-2 text-sm">
                 <option value="">{t('rec.anyDoctor')}</option>
@@ -302,10 +319,10 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
               </select>
             </div>
             <div className="grid grid-cols-2 gap-2 text-sm">
-              {(['normal', 'urgent'] as const).map((p) => (
+              {PRIORITIES.map((p) => (
                 <button type="button" key={p} onClick={() => setWPriority(p)}
-                  className={`rounded-lg border px-3 py-2 font-medium ${wPriority === p ? (p === 'urgent' ? 'border-urgent bg-rose-50 text-urgent' : 'border-brand bg-brand-soft text-brand') : 'border-slate-200 text-slate-600'}`}>
-                  {t(p === 'urgent' ? 'rec.urgent' : 'rec.normal')}
+                  className={`rounded-lg border px-3 py-2 font-medium ${wPriority === p ? (p === 'urgent' ? 'border-urgent bg-rose-50 text-urgent' : p === 'medium' ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-brand bg-brand-soft text-brand') : 'border-slate-200 text-slate-600'}`}>
+                  {t(p === 'urgent' ? 'rec.urgent' : p === 'medium' ? 'rec.medium' : 'rec.normal')}
                 </button>
               ))}
             </div>
@@ -325,6 +342,7 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
                   <div className="flex items-center justify-between">
                     <p dir="ltr" className="tabular text-lg font-bold">{x.queue_code}
                       {x.priority === 'urgent' && <span className="ms-2 rounded bg-urgent px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-white">{t('rec.urgentTag')}</span>}
+                      {x.priority === 'medium' && <span className="ms-2 rounded bg-amber-500 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-white">{t('pri.medium')}</span>}
                     </p>
                     {recSettings.showEstWait && <span className="tabular text-xs text-slate-500">{t('rec.min', { n: x.estimated_wait_minutes ?? 0 })}</span>}
                   </div>
@@ -351,7 +369,7 @@ export default function ReceptionBoard({ slug }: { slug: string }) {
             </div>
             <ThermalTicket ticket={printing} printing={printCfg} trackingBase={typeof window !== 'undefined' ? window.location.origin : ''} />
             <div className="no-print mt-4 flex gap-2">
-              <button onClick={() => window.print()} className="flex-1 rounded-lg bg-brand py-2 font-semibold text-white">{t('rec.print')}</button>
+              <button onClick={() => printTicketFrame()} className="flex-1 rounded-lg bg-brand py-2 font-semibold text-white">{t('rec.print')}</button>
               <button onClick={() => setPrinting(null)} className="rounded-lg border border-slate-200 px-4 py-2">{t('rec.done')}</button>
             </div>
           </div>

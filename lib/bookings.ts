@@ -145,7 +145,7 @@ export async function createBooking(input: NewBooking) {
  * Free start times for the same doctor and service as a visit, on the visit's own day.
  * Patients can only move a visit within the same day, the same window as cancelling.
  */
-export async function freeSlotsForVisit(clinicId: string, appointmentId: string): Promise<string[]> {
+export async function freeSlotsForVisit(clinicId: string, appointmentId: string, dateOverride?: string): Promise<string[]> {
   const { data: appt, error } = await db()
     .from('appointments').select('id, doctor_id, service_id, starts_at, status')
     .eq('id', appointmentId).eq('clinic_id', clinicId).maybeSingle();
@@ -155,7 +155,8 @@ export async function freeSlotsForVisit(clinicId: string, appointmentId: string)
   if (!clinic) throw new BookingError('not_found', 'Clinic not found');
   const rules = sanitizeSettings(clinic.settings).booking;
   const { doctor, service } = await loadDoctorAndService(clinicId, appt.doctor_id, appt.service_id);
-  const date = localDay(new Date(appt.starts_at), clinic.timezone);
+  if (dateOverride !== undefined && !isValidDateString(dateOverride)) throw new BookingError('invalid', 'Choose a valid date');
+  const date = dateOverride ?? localDay(new Date(appt.starts_at), clinic.timezone);
   const slots = computeSlots({
     date, timezone: clinic.timezone, workingHours: (doctor.working_hours ?? {}) as WorkingHours,
     slotMinutes: doctor.slot_minutes, durationMinutes: service.duration_minutes,
@@ -164,7 +165,7 @@ export async function freeSlotsForVisit(clinicId: string, appointmentId: string)
   return slots.map((s) => s.startsAt).filter((iso) => iso !== new Date(appt.starts_at).toISOString());
 }
 
-/** Moves a visit to another free time on the same day, then sends the patient the new time. */
+/** Moves a visit to another free time, on any day, then sends the patient the new time. */
 export async function rescheduleAppointment(clinicId: string, appointmentId: string, startsAtIso: string) {
   const { data: appt, error } = await db()
     .from('appointments').select('id, doctor_id, service_id, starts_at, status, patient_name, patient_phone, locale')
@@ -178,8 +179,7 @@ export async function rescheduleAppointment(clinicId: string, appointmentId: str
 
   const newStart = new Date(startsAtIso);
   if (Number.isNaN(newStart.getTime())) throw new BookingError('invalid', 'Invalid time');
-  const day = localDay(new Date(appt.starts_at), clinic.timezone);
-  if (localDay(newStart, clinic.timezone) !== day) throw new BookingError('invalid', 'A visit can only be moved within the same day');
+  const day = localDay(newStart, clinic.timezone);
   await assertSlotFree({
     timezone: clinic.timezone, date: day, doctor, durationMinutes: service.duration_minutes,
     startsAt: newStart.toISOString(), minLeadMinutes: rules.minLeadMinutes,

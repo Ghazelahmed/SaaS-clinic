@@ -23,7 +23,7 @@ export async function trackTicket(ticketId: string) {
 
   const [clinic, dept] = await Promise.all([
     db().from('clinics').select('name').eq('id', ticket.clinic_id).maybeSingle(),
-    db().from('departments').select('name').eq('id', ticket.department_id).maybeSingle(),
+    db().from('departments').select('name, name_fr, name_ar').eq('id', ticket.department_id).maybeSingle(),
   ]);
 
   let peopleAhead = 0;
@@ -45,6 +45,8 @@ export async function trackTicket(ticketId: string) {
     priority: ticket.priority as string,
     clinicName: clinic.data?.name ?? '',
     departmentName: dept.data?.name ?? '',
+    departmentNameFr: dept.data?.name_fr ?? null,
+    departmentNameAr: dept.data?.name_ar ?? null,
     peopleAhead,
     estimatedWaitMinutes: peopleAhead * AVG_CONSULT_MINUTES,
   };

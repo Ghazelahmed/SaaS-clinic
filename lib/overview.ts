@@ -30,8 +30,8 @@ export async function buildOverview(clinic: { id: string; timezone: string }) {
 
   const [doctorsRes, deptRes, servicesRes, absRes, apptRes, waitRes, paidRes] = await Promise.all([
     db().from('doctors').select('id, full_name, speciality, room, department_id, slot_minutes, active, working_hours').eq('clinic_id', clinic.id).order('full_name'),
-    db().from('departments').select('id, name').eq('clinic_id', clinic.id),
-    db().from('services').select('id, name, price_cents, currency').eq('clinic_id', clinic.id),
+    db().from('departments').select('id, name, name_fr, name_ar').eq('clinic_id', clinic.id),
+    db().from('services').select('id, name, name_fr, name_ar, price_cents, currency').eq('clinic_id', clinic.id),
     db().from('doctor_absences').select('id, doctor_id, reason').eq('clinic_id', clinic.id).eq('absence_date', today),
     db().from('appointments')
       .select('id, doctor_id, service_id, status, starts_at, ends_at, patient_name, source, discount_cents')
@@ -41,7 +41,7 @@ export async function buildOverview(clinic: { id: string; timezone: string }) {
   ]);
   for (const r of [doctorsRes, deptRes, servicesRes, absRes, apptRes, paidRes]) if (r.error) throw r.error;
 
-  const depts = new Map((deptRes.data ?? []).map((d) => [d.id, d.name]));
+  const depts = new Map((deptRes.data ?? []).map((d) => [d.id, d]));
   const services = new Map((servicesRes.data ?? []).map((s) => [s.id, s]));
   const absences = new Map((absRes.data ?? []).map((a) => [a.doctor_id, a]));
   const appts = apptRes.data ?? [];
@@ -62,7 +62,9 @@ export async function buildOverview(clinic: { id: string; timezone: string }) {
       id: d.id,
       name: d.full_name,
       speciality: d.speciality ?? null,
-      department: depts.get(d.department_id) ?? '—',
+      department: depts.get(d.department_id)?.name ?? '—',
+      department_fr: depts.get(d.department_id)?.name_fr ?? null,
+      department_ar: depts.get(d.department_id)?.name_ar ?? null,
       room: d.room ?? null,
       state,
       absence_id: absence?.id ?? null,
@@ -86,6 +88,8 @@ export async function buildOverview(clinic: { id: string; timezone: string }) {
       patient_name: a.patient_name,
       doctor: doc?.full_name ?? '—',
       service: svc?.name ?? '—',
+      service_fr: svc?.name_fr ?? null,
+      service_ar: svc?.name_ar ?? null,
       status: a.status,
       source: a.source,
       price_cents: Math.max(0, (svc?.price_cents ?? 0) - (a.discount_cents ?? 0)),

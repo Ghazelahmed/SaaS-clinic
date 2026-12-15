@@ -1,3 +1,4 @@
+import { priorityRank, type Priority } from './priority';
 import { normalizePhone } from '@/lib/phone';
 import 'server-only';
 import { db } from './supabase';
@@ -55,7 +56,7 @@ export async function issueWalkInTicket(input: {
   patientIdNumber: string;
   patientAge: number | string;
   patientPhone?: string | null;
-  priority: 'normal' | 'urgent';
+  priority: Priority;
 }) {
   const name = input.patientName.trim();
   if (name.length < 2 || name.length > 80) throw new BookingError('invalid', 'Enter the patient name (2 to 80 characters)');
@@ -92,7 +93,7 @@ export async function issueWalkInTicket(input: {
   const n = Number(seq);
   const queueCode = `${dept.code}-${String(n).padStart(3, '0')}`;
 
-  // People ahead: urgent tickets jump the queue; normal tickets wait behind everyone waiting.
+  // People ahead: tickets at the same or a higher priority are in front; lower ones wait behind.
   const { data: waiting } = await db()
     .from('queue_tickets')
     .select('priority')
@@ -100,7 +101,7 @@ export async function issueWalkInTicket(input: {
     .eq('department_id', dept.id)
     .eq('issued_on', day)
     .eq('status', 'waiting');
-  const ahead = (waiting ?? []).filter((t) => input.priority === 'normal' || t.priority === 'urgent').length;
+  const ahead = (waiting ?? []).filter((t) => priorityRank(t.priority) >= priorityRank(input.priority)).length;
 
   const { data: ticket, error } = await db()
     .from('queue_tickets')
@@ -133,7 +134,7 @@ export async function issueWalkInTicket(input: {
   };
 }
 
-/** Next patient for a doctor: urgent first, then first come. Also covers unassigned department tickets. */
+/** Next patient for a doctor: most urgent first, then first come. Also covers unassigned department tickets. */
 export async function callNextForDoctor(clinicId: string, doctorId: string) {
   const clinic = await clinicOrThrow(clinicId);
   const { data: doctor } = await db().from('doctors').select('id, full_name, department_id, room').eq('id', doctorId).eq('clinic_id', clinicId).single();

@@ -2,12 +2,13 @@
 import { normalizePhone } from '@/lib/phone';
 
 import { useEffect, useState } from 'react';
+import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
 import LocaleSwitcher from './locale-switcher';
 
 interface Catalogue {
   doctors: { id: string; full_name: string }[];
-  services: { id: string; name: string }[];
+  services: { id: string; name: string; name_fr?: string | null; name_ar?: string | null }[];
 }
 
 const field = 'w-full rounded-xl border border-slate-300 px-3 py-2';
@@ -108,7 +109,7 @@ export default function WaitlistForm({ clinicSlug }: { clinicSlug: string }) {
           </label>
           <label className="block space-y-1 text-sm">{t('wl.service')}
             <select className={field} value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
-              {cat.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {cat.services.map((s) => <option key={s.id} value={s.id}>{localName(s, locale)}</option>)}
             </select>
           </label>
           <label className="block space-y-1 text-sm">{t('wl.date')}

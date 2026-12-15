@@ -4,11 +4,12 @@ import { zonedToUtc } from './time';
 
 export interface VisitRow {
   id: string; starts_at: string; date: string; patient_name: string; patient_phone: string;
-  doctor: string; speciality: string | null; department: string; service: string; status: string; source: string;
+  doctor: string; speciality: string | null; department: string; department_fr: string | null; department_ar: string | null;
+  service: string; service_fr: string | null; service_ar: string | null; status: string; source: string;
   currency: string; price_cents: number; paid_cents: number; outstanding_cents: number;
 }
 
-export interface Group { name: string; visits: number; expected_cents: number; collected_cents: number }
+export interface Group { name: string; name_fr?: string | null; name_ar?: string | null; visits: number; expected_cents: number; collected_cents: number }
 
 const NOT_BILLED = new Set(['canceled', 'no_show']);
 
@@ -28,14 +29,14 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
       .select('id, doctor_id, service_id, status, source, starts_at, patient_name, patient_phone, discount_cents')
       .eq('clinic_id', clinic.id).gte('starts_at', start).lt('starts_at', end).order('starts_at'),
     db().from('doctors').select('id, full_name, speciality, department_id').eq('clinic_id', clinic.id),
-    db().from('services').select('id, name, department_id, price_cents, currency').eq('clinic_id', clinic.id),
-    db().from('departments').select('id, name').eq('clinic_id', clinic.id),
+    db().from('services').select('id, name, name_fr, name_ar, department_id, price_cents, currency, duration_minutes').eq('clinic_id', clinic.id),
+    db().from('departments').select('id, name, name_fr, name_ar').eq('clinic_id', clinic.id),
   ]);
   if (error) throw error;
 
   const doctorById = new Map((doctors ?? []).map((d) => [d.id, d]));
   const serviceById = new Map((services ?? []).map((s) => [s.id, s]));
-  const deptById = new Map((departments ?? []).map((d) => [d.id, d.name]));
+  const deptById = new Map((departments ?? []).map((d) => [d.id, d]));
 
   // Payments for these visits, in chunks so the request stays small.
   const ids = (visits ?? []).map((v) => v.id);
@@ -58,12 +59,13 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
   const byDept = new Map<string, Group>();
   const byService = new Map<string, Group>();
   const daily = new Map<string, Group>();
+  const doctorWork = new Map<string, { collected: number; expected: number; minutes: number }>();
   const rows: VisitRow[] = [];
   let expected = 0, collected = 0, outstanding = 0;
   let currency = 'EUR';
 
-  const bump = (map: Map<string, Group>, key: string, billed: boolean, price: number, paid: number) => {
-    const g = map.get(key) ?? { name: key, visits: 0, expected_cents: 0, collected_cents: 0 };
+  const bump = (map: Map<string, Group>, key: string, billed: boolean, price: number, paid: number, tr?: { name_fr?: string | null; name_ar?: string | null }) => {
+    const g = map.get(key) ?? { name: key, name_fr: tr?.name_fr ?? null, name_ar: tr?.name_ar ?? null, visits: 0, expected_cents: 0, collected_cents: 0 };
     g.visits += 1;
     if (billed) g.expected_cents += price;
     g.collected_cents += paid;
@@ -73,7 +75,8 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
   for (const v of visits ?? []) {
     const doc = doctorById.get(v.doctor_id);
     const svc = serviceById.get(v.service_id);
-    const deptName = svc ? deptById.get(svc.department_id) ?? '—' : '—';
+    const dept = svc ? deptById.get(svc.department_id) : undefined;
+    const deptName = dept?.name ?? '—';
     const billed = !NOT_BILLED.has(v.status);
     const price = Math.max(0, (svc?.price_cents ?? 0) - (v.discount_cents ?? 0));
     const paid = paidByVisit.get(v.id) ?? 0;
@@ -84,8 +87,17 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
     if (billed) { expected += price; outstanding += due; }
     collected += paid;
     bump(byDoctor, doc?.full_name ?? '—', billed, price, paid);
-    bump(byDept, deptName, billed, price, paid);
-    bump(byService, svc?.name ?? '—', billed, price, paid);
+    {
+      const key = doc?.full_name ?? '—';
+      const w = doctorWork.get(key) ?? { collected: 0, expected: 0, minutes: 0 };
+      w.collected += paid;
+      if (billed) w.expected += price;
+      // Worked time counts visits the doctor actually saw.
+      if (v.status === 'completed') w.minutes += svc?.duration_minutes ?? 0;
+      doctorWork.set(key, w);
+    }
+    bump(byDept, deptName, billed, price, paid, dept);
+    bump(byService, svc?.name ?? '—', billed, price, paid, svc);
     bump(daily, dayFmt.format(new Date(v.starts_at)), billed, price, paid);
 
     rows.push({
@@ -97,7 +109,11 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
       doctor: doc?.full_name ?? '—',
       speciality: doc?.speciality ?? null,
       department: deptName,
+      department_fr: dept?.name_fr ?? null,
+      department_ar: dept?.name_ar ?? null,
       service: svc?.name ?? '—',
+      service_fr: svc?.name_fr ?? null,
+      service_ar: svc?.name_ar ?? null,
       status: v.status,
       source: v.source,
       currency: svc?.currency ?? currency,
@@ -123,8 +139,17 @@ export async function buildDashboard(clinic: { id: string; timezone: string }, f
     doctorStatsMap.set(r.doctor, cur);
   }
   const doctor_stats = [...doctorStatsMap.values()]
-    .map((d) => ({ ...d, no_show_rate: d.completed + d.no_show > 0 ? Math.round((d.no_show / (d.completed + d.no_show)) * 100) : 0 }))
-    .sort((a, b) => b.visits - a.visits);
+    .map((d) => {
+      const work = doctorWork.get(d.name) ?? { collected: 0, expected: 0, minutes: 0 };
+      return {
+        ...d,
+        no_show_rate: d.completed + d.no_show > 0 ? Math.round((d.no_show / (d.completed + d.no_show)) * 100) : 0,
+        collected_cents: work.collected,
+        expected_cents: work.expected,
+        hours: Math.round((work.minutes / 60) * 10) / 10,
+      };
+    })
+    .sort((a, b) => b.collected_cents - a.collected_cents || b.hours - a.hours || b.visits - a.visits);
 
   const sortGroups = (m: Map<string, Group>) => [...m.values()].sort((a, b) => b.expected_cents - a.expected_cents);
   return {

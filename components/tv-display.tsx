@@ -1,7 +1,9 @@
 'use client';
 
+import type { Priority } from '@/lib/priority';
 import { useEffect, useRef, useState } from 'react';
 import LocaleSwitcher from './locale-switcher';
+import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
 import { DEFAULT_SETTINGS } from '@/lib/settings';
 
@@ -11,7 +13,7 @@ const DEFAULT_FOOTER = DEFAULT_SETTINGS.tv.footerText;
 interface TicketRow {
   id: string;
   queue_code: string;
-  priority: 'normal' | 'urgent';
+  priority: Priority;
   status: string;
   department_id: string;
   doctor_id: string | null;
@@ -25,13 +27,13 @@ interface Snapshot {
   serving: TicketRow[];
   upNext: Record<string, TicketRow[]>;
   doctors: { id: string; full_name: string; room: string | null }[];
-  departments: { id: string; name: string }[];
+  departments: { id: string; name: string; name_fr?: string | null; name_ar?: string | null }[];
 }
 
 const POLL_MS = 4000;
 
 export default function TvDisplay({ slug }: { slug: string }) {
-  const { t, intlTag, dir } = useI18n();
+  const { t, intlTag, dir, locale } = useI18n();
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -82,7 +84,10 @@ export default function TvDisplay({ slug }: { slug: string }) {
 
   const top = data?.serving[0];
   const topDoctor = data?.doctors.find((d) => d.id === top?.doctor_id);
-  const deptName = (id: string) => data?.departments.find((d) => d.id === id)?.name ?? '';
+  const deptName = (id: string) => {
+    const d = data?.departments.find((x) => x.id === id);
+    return d ? localName(d, locale) : '';
+  };
   const timeStr = now.toLocaleTimeString(intlTag, { hour: '2-digit', minute: '2-digit', second: '2-digit', numberingSystem: 'latn' } as Intl.DateTimeFormatOptions);
 
   return (
@@ -141,7 +146,7 @@ export default function TvDisplay({ slug }: { slug: string }) {
                   {rows.map((r) => (
                     <tr key={r.id} className="border-t border-white/10">
                       <td className="py-2 font-semibold" dir="ltr">
-                        {r.queue_code}{r.priority === 'urgent' && <span className="ms-2 rounded bg-urgent px-1.5 py-0.5 text-[10px] uppercase">{t('tv.urgent')}</span>}
+                        {r.queue_code}{r.priority === 'urgent' && <span className="ms-2 rounded bg-urgent px-1.5 py-0.5 text-[10px] uppercase">{t('tv.urgent')}</span>}{r.priority === 'medium' && <span className="ms-2 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] uppercase">{t('pri.medium')}</span>}
                       </td>
                       {data.settings.showEstWait && <td className="py-2 text-end">{t('booking.minutes', { n: r.estimated_wait_minutes ?? 0 })}</td>}
                     </tr>

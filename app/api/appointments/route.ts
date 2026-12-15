@@ -23,7 +23,7 @@ export async function GET(req: Request) {
 
     const { data, error } = await db()
       .from('appointments')
-      .select('id, doctor_id, service_id, patient_name, patient_phone, status, starts_at, ends_at, source, patient_confirmed_at, modify_requested_at, services(name)')
+      .select('id, doctor_id, service_id, patient_name, patient_phone, status, starts_at, ends_at, source, patient_confirmed_at, modify_requested_at, services(name, name_fr, name_ar)')
       .eq('clinic_id', clinic.id)
       .gte('starts_at', from)
       .lt('starts_at', to)

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isWithinReplyWindow, localDay, reminderDue } from './wa-window';
+import { isBeyondChangeCutoff, isWithinReplyWindow, localDay, reminderDue } from './wa-window';
 
 const TZ = 'Africa/Algiers'; // UTC+1 all year
 // Visit at 15:00 local on 2026-12-14 = 14:00Z
@@ -51,4 +51,9 @@ test('reminder goes out early when the visit is within 8 hours', () => {
 test('no reminder on another day or inside the 3-hour cutoff', () => {
   assert.equal(reminderDue(START, at('2026-12-13T20:00:00Z'), TZ), false);
   assert.equal(reminderDue(START, at('2026-12-14T12:00:00Z'), TZ), false);
+});
+
+test('a visit can be moved on any day while it is at least 3 hours away', () => {
+  assert.equal(isBeyondChangeCutoff(new Date('2026-12-20T09:00:00Z'), new Date('2026-12-14T08:00:00Z')), true);
+  assert.equal(isBeyondChangeCutoff(new Date('2026-12-14T12:00:00Z'), new Date('2026-12-14T09:30:00Z')), false);
 });

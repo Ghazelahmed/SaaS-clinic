@@ -1,5 +1,6 @@
 'use client';
 
+import type { Priority } from '@/lib/priority';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { useI18n } from './i18n-provider';
@@ -8,7 +9,7 @@ export interface TicketPrint {
   id: string;
   queue_code: string;
   patient_name: string;
-  priority: 'normal' | 'urgent';
+  priority: Priority;
   estimated_wait_minutes: number | null;
   peopleAhead: number;
   clinicName: string;
@@ -41,6 +42,7 @@ export default function ThermalTicket({ ticket, trackingBase, printing }: { tick
       <p className="text-center text-[11px] uppercase">{t('ticket.queueNumber')}</p>
       <p dir="ltr" className="text-center text-5xl font-black tabular-nums">{ticket.queue_code}</p>
       {ticket.priority === 'urgent' && <p className="text-center font-bold">{t('ticket.urgent')}</p>}
+      {ticket.priority === 'medium' && <p className="text-center font-bold">{t('pri.medium')}</p>}
       <hr className="my-2 border-dashed border-black" />
       <p><b>{t('ticket.patient')}:</b> {ticket.patient_name}</p>
       <p><b>{t('ticket.doctor')}:</b> {ticket.doctorName ?? t('ticket.nextAvailable')}</p>

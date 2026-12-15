@@ -11,16 +11,21 @@ const TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg',
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: noStore });
 
-/** Creates the public logo bucket the first time it is needed. No SQL is required. */
-async function ensureBucket() {
-  const { data } = await db().storage.getBucket(BUCKET);
-  if (data) return;
-  const { error } = await db().storage.createBucket(BUCKET, {
-    public: true,
-    fileSizeLimit: MAX_BYTES,
-    allowedMimeTypes: Object.keys(TYPES),
-  });
-  if (error && !/already exists/i.test(error.message)) throw error;
+/** Creates the public logo bucket. Only called when an upload reports that the bucket is missing. No SQL is required. */
+async function createBucketIfMissing() {
+  const { error } = await db().storage.createBucket(BUCKET, { public: true });
+  if (error && !/already exists|duplicate/i.test(error.message)) throw error;
+}
+
+/** Uploads the file; if the bucket does not exist yet, creates it once and tries again. Returns the storage error text, if any. */
+async function storeFile(path: string, bytes: Uint8Array, contentType: string): Promise<string | null> {
+  const attempt = () => db().storage.from(BUCKET).upload(path, bytes, { contentType, upsert: false });
+  let { error } = await attempt();
+  if (error && /bucket|not found/i.test(error.message)) {
+    await createBucketIfMissing();
+    ({ error } = await attempt());
+  }
+  return error ? error.message : null;
 }
 
 /** Uploads a PNG, JPG or WebP logo (max 2 MB) and sets it as the clinic logo. Owners and admins only. */
@@ -39,13 +44,9 @@ export async function POST(req: Request) {
     if (!ext) return json({ error: 'invalid', message: 'Use a PNG, JPG or WebP image' }, 400);
     if (file.size > MAX_BYTES) return json({ error: 'invalid', message: 'The logo must be 2 MB or smaller' }, 400);
 
-    await ensureBucket();
     const path = `${clinic.id}/logo-${Date.now()}.${ext}`;
-    const { error } = await db().storage.from(BUCKET).upload(path, new Uint8Array(await file.arrayBuffer()), {
-      contentType: file.type,
-      upsert: false,
-    });
-    if (error) return json({ error: 'storage', message: 'Could not store the logo. Try again.' }, 500);
+    const storageError = await storeFile(path, new Uint8Array(await file.arrayBuffer()), file.type);
+    if (storageError) return json({ error: 'storage', message: `Could not store the logo: ${storageError}` }, 500);
 
     const { data } = db().storage.from(BUCKET).getPublicUrl(path);
     const { error: updateError } = await db().from('clinics').update({ logo_url: data.publicUrl }).eq('id', clinic.id);

@@ -1,3 +1,4 @@
+import { priorityRank, type Priority } from './priority';
 import 'server-only';
 import { db } from './supabase';
 import { getClinicSettings } from './clinic-settings';
@@ -6,7 +7,7 @@ import type { ClinicSettings } from './settings';
 export interface TvRow {
   id: string;
   queue_code: string;
-  priority: 'normal' | 'urgent';
+  priority: Priority;
   status: string;
   department_id: string;
   doctor_id: string | null;
@@ -44,10 +45,10 @@ export async function tvSnapshot(clinicId: string) {
     .slice(0, 1 + tv.servingCards)
     .map(withoutHidden);
 
-  // Next patients per department, urgent first, then queue order.
+  // Next patients per department, most urgent first, then queue order.
   const waiting = rows
     .filter((r) => r.status === 'waiting')
-    .sort((a, b) => (a.priority === b.priority ? a.sequence_no - b.sequence_no : a.priority === 'urgent' ? -1 : 1));
+    .sort((a, b) => (a.priority === b.priority ? a.sequence_no - b.sequence_no : priorityRank(b.priority) - priorityRank(a.priority)));
   const upNext: Record<string, TvRow[]> = {};
   for (const r of waiting) {
     const bucket = (upNext[r.department_id] ??= []);
@@ -56,7 +57,7 @@ export async function tvSnapshot(clinicId: string) {
 
   const [{ data: doctors }, { data: departments }] = await Promise.all([
     db().from('doctors').select('id, full_name, room').eq('clinic_id', clinicId),
-    db().from('departments').select('id, name').eq('clinic_id', clinicId),
+    db().from('departments').select('id, name, name_fr, name_ar').eq('clinic_id', clinicId),
   ]);
 
   const { data: clinic } = await db().from('clinics').select('name').eq('id', clinicId).single();
@@ -71,7 +72,12 @@ export async function tvSnapshot(clinicId: string) {
       full_name: tv.showDoctor ? d.full_name : '',
       room: tv.showRoom ? d.room : null,
     })),
-    departments: (departments ?? []).map((d) => ({ id: d.id, name: tv.showDepartment ? d.name : '' })),
+    departments: (departments ?? []).map((d) => ({
+      id: d.id,
+      name: tv.showDepartment ? d.name : '',
+      name_fr: tv.showDepartment ? d.name_fr : null,
+      name_ar: tv.showDepartment ? d.name_ar : null,
+    })),
     generatedAt: new Date().toISOString(),
   };
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
 import LocaleSwitcher from './locale-switcher';
 import type { MessageKey } from '@/lib/i18n/messages';
@@ -11,13 +12,15 @@ interface Track {
   priority: string;
   clinicName: string;
   departmentName: string;
+  departmentNameFr?: string | null;
+  departmentNameAr?: string | null;
   peopleAhead: number;
   estimatedWaitMinutes: number;
 }
 
 /** Live view for one ticket. Refreshes every 10 seconds. Shows the queue number only, never a name. */
 export default function TrackView({ ticketId }: { ticketId: string }) {
-  const { t, dir } = useI18n();
+  const { t, dir, locale } = useI18n();
   const [data, setData] = useState<Track | null>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'missing' | 'error'>('loading');
 
@@ -55,9 +58,12 @@ export default function TrackView({ ticketId }: { ticketId: string }) {
 
       {data && (
         <section className="rounded-2xl bg-navy p-6 text-center text-white shadow-lg">
-          <p className="text-sm text-slate-300">{data.departmentName}</p>
+          <p className="text-sm text-slate-300">{localName({ name: data.departmentName, name_fr: data.departmentNameFr, name_ar: data.departmentNameAr }, locale)}</p>
           <p className="mt-2 text-xs uppercase tracking-wider text-teal-300">{t('track.number')}</p>
           <p dir="ltr" className="tabular mt-1 text-6xl font-black">{data.queueCode}</p>
+          {data.priority === 'medium' && (
+            <span className="mt-3 inline-block rounded bg-amber-500 px-2 py-0.5 text-xs font-semibold uppercase">{t('pri.medium')}</span>
+          )}
           {data.priority === 'urgent' && (
             <span className="mt-3 inline-block rounded bg-urgent px-2 py-0.5 text-xs font-semibold uppercase">{t('ticket.urgent')}</span>
           )}

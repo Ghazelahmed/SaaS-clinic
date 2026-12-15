@@ -7,14 +7,15 @@ import { buildIcs } from '@/lib/ics';
 import { DEFAULT_SETTINGS } from '@/lib/settings';
 import type { MessageKey } from '@/lib/i18n/messages';
 import LocaleSwitcher from './locale-switcher';
+import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
 
 interface Catalogue {
   booking: { showPrices: boolean; showDuration: boolean; showDoctorRoom: boolean; showNotes: boolean; minLeadMinutes: number; maxDaysAhead: number };
   clinic: { id: string; slug: string; name: string; timezone: string; phone: string | null };
-  departments: { id: string; name: string; code: string }[];
+  departments: { id: string; name: string; name_fr?: string | null; name_ar?: string | null; code: string }[];
   doctors: { id: string; department_id: string; full_name: string; room: string | null; slot_minutes: number }[];
-  services: { id: string; department_id: string; name: string; duration_minutes: number; price_cents: number; currency: string }[];
+  services: { id: string; department_id: string; name: string; name_fr?: string | null; name_ar?: string | null; duration_minutes: number; price_cents: number; currency: string }[];
 }
 
 interface Slot { startsAt: string; endsAt: string; label: string }
@@ -250,7 +251,7 @@ export default function BookingWizard({ slug }: { slug: string }) {
                     onClick={() => { setDepartmentId(d.id); setServiceId(null); setDoctorId(null); setSlots(null); }}
                     className={`rounded-xl border p-4 text-start transition ${departmentId === d.id ? 'border-brand bg-brand-soft' : 'border-slate-200 hover:border-brand/50'}`}
                   >
-                    <span className="block font-medium">{d.name}</span>
+                    <span className="block font-medium">{localName(d, locale)}</span>
                   </button>
                 ))}
               </div>
@@ -267,7 +268,7 @@ export default function BookingWizard({ slug }: { slug: string }) {
                       className={`flex items-center justify-between rounded-xl border p-4 text-start transition ${serviceId === s.id ? 'border-brand bg-brand-soft' : 'border-slate-200 hover:border-brand/50'}`}
                     >
                       <span>
-                        <span className="block font-medium">{s.name}</span>
+                        <span className="block font-medium">{localName(s, locale)}</span>
                         {catalogue.booking.showDuration && <span className="tabular text-sm text-slate-500"><Clock className="me-1 inline" size={13} />{t('booking.minutes', { n: s.duration_minutes })}</span>}
                       </span>
                       {catalogue.booking.showPrices && <span className="tabular font-semibold text-slate-800">{money(s.price_cents, s.currency)}</span>}
@@ -355,7 +356,7 @@ export default function BookingWizard({ slug }: { slug: string }) {
         {step === 3 && (
           <div className="space-y-5">
             <div className="rounded-xl bg-slate-50 p-4 text-sm">
-              <p className="font-medium">{t('booking.with', { service: service?.name ?? '', doctor: doctor?.full_name ?? '' })}</p>
+              <p className="font-medium">{t('booking.with', { service: service ? localName(service, locale) : '', doctor: doctor?.full_name ?? '' })}</p>
               <p className="tabular text-slate-600">{startsAt && fmtWhen(startsAt, catalogue.clinic.timezone)}</p>
             </div>
 

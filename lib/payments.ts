@@ -2,6 +2,7 @@ import 'server-only';
 import { db } from './supabase';
 import { CatalogueError } from './catalogue-admin';
 import { logAudit } from './audit';
+import { owedCents } from './payment-rules';
 
 const METHODS = ['cash', 'card', 'transfer', 'cheque', 'other'] as const;
 const MAX_CENTS = 1_000_000_000;
@@ -28,17 +29,22 @@ export async function recordPayment(
   if (opts.refund && !opts.canRefund) throw new CatalogueError('Only owners and admins can give refunds');
 
   const { data: visit } = await db()
-    .from('appointments').select('id').eq('id', appointmentId).eq('clinic_id', clinicId).maybeSingle();
+    .from('appointments').select('id, service_id, discount_cents').eq('id', appointmentId).eq('clinic_id', clinicId).maybeSingle();
   if (!visit) throw new CatalogueError('That visit does not belong to this clinic');
 
+  const { data: rows, error: sumErr } = await db()
+    .from('payments').select('amount_cents').eq('appointment_id', appointmentId).eq('clinic_id', clinicId);
+  if (sumErr) throw sumErr;
+  const paid = (rows ?? []).reduce((sum, r) => sum + r.amount_cents, 0);
+
   if (opts.refund) {
-    const { data: rows, error: sumErr } = await db()
-      .from('payments').select('amount_cents').eq('appointment_id', appointmentId).eq('clinic_id', clinicId);
-    if (sumErr) throw sumErr;
-    const paid = (rows ?? []).reduce((sum, r) => sum + r.amount_cents, 0);
     if (cents > paid) throw new CatalogueError('The refund is more than the visit has been paid');
-  } else if (cents > MAX_CENTS) {
-    throw new CatalogueError('Amount is too large');
+  } else {
+    if (cents > MAX_CENTS) throw new CatalogueError('Amount is too large');
+    const { data: svc } = await db().from('services').select('price_cents').eq('id', visit.service_id).maybeSingle();
+    const owed = owedCents(svc?.price_cents ?? 0, visit.discount_cents ?? 0, paid);
+    if (owed <= 0) throw new CatalogueError('This visit is already fully paid');
+    if (cents > owed) throw new CatalogueError('The payment is more than what is still owed');
   }
 
   const { data, error } = await db()

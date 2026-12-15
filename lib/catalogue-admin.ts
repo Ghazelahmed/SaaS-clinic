@@ -12,14 +12,14 @@ function assertOk<T>(res: { data: T; error: { message: string } | null }): T {
 /** Everything the admin catalogue screen edits, including inactive rows. */
 export async function listCatalogue(clinicId: string) {
   const departments = assertOk(await db()
-    .from('departments').select('id, name, code').eq('clinic_id', clinicId).order('name'));
+    .from('departments').select('id, name, code, name_fr, name_ar').eq('clinic_id', clinicId).order('name'));
   const doctors = assertOk(await db()
     .from('doctors')
     .select('id, full_name, room, department_id, slot_minutes, active, working_hours, speciality')
     .eq('clinic_id', clinicId).order('full_name'));
   const services = assertOk(await db()
     .from('services')
-    .select('id, name, department_id, duration_minutes, price_cents, currency, active')
+    .select('id, name, name_fr, name_ar, department_id, duration_minutes, price_cents, currency, active')
     .eq('clinic_id', clinicId).order('name'));
   const { data: clinic } = await db().from('clinics').select('currency').eq('id', clinicId).single();
   return { departments, doctors, services, currency: (clinic?.currency as string | undefined) ?? 'DZD' };
