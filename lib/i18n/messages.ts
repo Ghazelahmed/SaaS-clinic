@@ -26,6 +26,10 @@ export const INTL_TAG: Record<Locale, string> = {
 };
 
 const en = {
+  'manage.balance': 'Show my balance',
+  'manage.balanceTitle': 'Your balance at this clinic',
+  'manage.balanceHelp': 'A positive balance means you owe the clinic. A negative balance means the clinic owes you.',
+  'manage.balanceNone': 'No visits yet.',
   'admin.cg.nameEn': 'English name',
   'signin.email': 'Staff email',
   'signin.password': 'Password',
@@ -630,6 +634,10 @@ const en = {
 export type MessageKey = keyof typeof en;
 
 const fr: Record<MessageKey, string> = {
+  'manage.balance': 'Voir mon solde',
+  'manage.balanceTitle': 'Votre solde dans cette clinique',
+  'manage.balanceHelp': 'Un solde positif signifie que vous devez de l’argent à la clinique. Un solde négatif signifie que la clinique vous doit de l’argent.',
+  'manage.balanceNone': 'Aucune visite pour le moment.',
   'admin.cg.nameEn': 'Nom en anglais',
   'signin.email': 'E-mail du personnel',
   'signin.password': 'Mot de passe',
@@ -1232,6 +1240,10 @@ const fr: Record<MessageKey, string> = {
 };
 
 const ar: Record<MessageKey, string> = {
+  'manage.balance': 'عرض رصيدي',
+  'manage.balanceTitle': 'رصيدك في هذه العيادة',
+  'manage.balanceHelp': 'الرصيد الموجب يعني أنك مدين للعيادة، والرصيد السالب يعني أن العيادة مدينة لك.',
+  'manage.balanceNone': 'لا توجد زيارات بعد.',
   'admin.cg.nameEn': 'الاسم بالإنجليزية',
   'signin.email': 'بريد الموظف الإلكتروني',
   'signin.password': 'كلمة المرور',

@@ -36,14 +36,16 @@ export interface LedgerPatient {
  * Canceled visits are left out. Refunds are negative payments, so they are already counted.
  * Admin-only data: the route using this must check the caller is an owner or admin.
  */
-export async function buildPatientLedger(clinicId: string): Promise<LedgerPatient[]> {
-  const { data: apps, error: appErr } = await db()
+export async function buildPatientLedger(clinicId: string, onlyPhone?: string): Promise<LedgerPatient[]> {
+  const base = db()
     .from('appointments')
     .select('id, doctor_id, service_id, patient_name, patient_phone, status, starts_at, discount_cents')
     .eq('clinic_id', clinicId)
     .neq('status', 'canceled')
     .order('starts_at', { ascending: false })
     .limit(LEDGER_VISIT_LIMIT);
+  // A single patient's visits, for the patient's own balance view.
+  const { data: apps, error: appErr } = await (onlyPhone ? base.eq('patient_phone', onlyPhone) : base);
   if (appErr) throw appErr;
   const visits = apps ?? [];
 

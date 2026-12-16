@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { handleError, noStore } from '@/lib/http';
-import { sendDailySummaries } from '@/lib/daily-summary';
+import { sendDailySummaries, sendWeeklySummaries } from '@/lib/daily-summary';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +19,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: noStore });
   }
   try {
-    return NextResponse.json(await sendDailySummaries(), { headers: noStore });
+    const daily = await sendDailySummaries();
+    const weekly = await sendWeeklySummaries();
+    return NextResponse.json({ daily: daily.sent, weekly: weekly.sent }, { headers: noStore });
   } catch (e) {
     return handleError(e);
   }

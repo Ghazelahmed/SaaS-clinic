@@ -7,6 +7,10 @@ import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
 
 interface Visit { id: string; startsAt: string; service: string; service_fr?: string | null; service_ar?: string | null; doctor: string; cancelable: boolean; changeable: boolean }
+interface BalanceView {
+  currency: string; owed_cents: number; paid_cents: number; balance_cents: number;
+  visits: { id: string; startsAt: string; status: string; service: string; service_fr?: string | null; service_ar?: string | null; doctor: string; owed_cents: number; paid_cents: number; balance_cents: number }[];
+}
 interface PastVisit { id: string; startsAt: string; status: string; service: string; service_fr?: string | null; service_ar?: string | null; doctor: string }
 
 const field = 'w-full rounded-xl border border-slate-300 px-3 py-2';
@@ -27,8 +31,21 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
   const [moveDate, setMoveDate] = useState('');
   const [freeSlots, setFreeSlots] = useState<string[]>([]);
   const [past, setPast] = useState<PastVisit[]>([]);
+  const [balance, setBalance] = useState<BalanceView | null>(null);
 
   const cleanPhone = () => normalizePhone(phone) ?? phone;
+
+  // Patient's own balance. Positive means they owe the clinic; negative means the clinic owes them.
+  async function loadBalance() {
+    setBusy(true); setMsg(null);
+    const res = await post('/api/my-bookings', { action: 'balance', clinic: clinicSlug, patientPhone: cleanPhone(), otpToken: token, otpCode: code });
+    setBusy(false);
+    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errLoad') }); return; }
+    setBalance(res.j as BalanceView);
+  }
+
+  const moneyOf = (cents: number, currency: string) =>
+    `${(Math.abs(cents) / 100).toLocaleString(intlTag, { maximumFractionDigits: 2 })} ${currency}`;
 
   async function post(path: string, body: unknown) {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -180,6 +197,42 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
               )}
             </div>
           ))}
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold text-navy">{t('manage.balanceTitle')}</h2>
+              <button type="button" disabled={busy} onClick={loadBalance}
+                className="rounded-xl border border-brand px-3 py-1.5 text-brand disabled:opacity-60">{t('manage.balance')}</button>
+            </div>
+            {balance && (
+              <>
+                <p className="mt-3 text-base font-semibold text-navy">
+                  {balance.balance_cents > 0
+                    ? t('admin.pt.owesClinic', { amount: moneyOf(balance.balance_cents, balance.currency) })
+                    : balance.balance_cents < 0
+                      ? t('admin.pt.clinicOwes', { amount: moneyOf(balance.balance_cents, balance.currency) })
+                      : t('admin.pt.settled')}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">{t('manage.balanceHelp')}</p>
+                {balance.visits.length === 0 ? (
+                  <p className="mt-3 text-slate-500">{t('manage.balanceNone')}</p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-slate-100">
+                    {balance.visits.map((v) => (
+                      <li key={v.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                        <span>{localName({ name: v.service, name_fr: v.service_fr, name_ar: v.service_ar }, locale)} · {v.doctor}<br /><span className="text-xs text-slate-500">{when(v.startsAt)}</span></span>
+                        <span className="text-end tabular text-xs text-slate-600">
+                          {t('admin.pt.colOwed')}: {moneyOf(v.owed_cents, balance.currency)}<br />
+                          {t('admin.pt.colPaid')}: {moneyOf(v.paid_cents, balance.currency)}<br />
+                          <span className="font-medium">{t('admin.pt.colStill')}: {moneyOf(v.balance_cents, balance.currency)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </section>
+
           <h2 className="pt-2 text-sm font-semibold text-navy">{t('manage.past')}</h2>
           {past.length === 0 && <p className="text-sm text-slate-500">{t('manage.pastNone')}</p>}
           {past.length > 0 && (

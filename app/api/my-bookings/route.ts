@@ -4,6 +4,7 @@ import { handleError, noStore } from '@/lib/http';
 import { db, getClinicBySlug } from '@/lib/supabase';
 import { BookingError, cancelAppointment, freeSlotsForVisit, rescheduleAppointment } from '@/lib/bookings';
 import { checkOtp } from '@/lib/otp';
+import { buildPatientLedger } from '@/lib/patient-ledger';
 import { isBeyondChangeCutoff, isWithinReplyWindow, REPLY_CUTOFF_HOURS } from '@/lib/wa-window';
 
 export const dynamic = 'force-dynamic';
@@ -79,6 +80,31 @@ export async function POST(req: Request) {
       }
       const { offered } = await cancelAppointment(clinic.id, id);
       return NextResponse.json({ canceled: true, offered }, { headers: noStore });
+    }
+
+    if (b.action === 'balance') {
+      // The patient's own balance: what they owe or are owed here. Only their own visits, no staff-only details.
+      const [ledger, { data: row }] = await Promise.all([
+        buildPatientLedger(clinic.id, phone),
+        db().from('clinics').select('currency').eq('id', clinic.id).single(),
+      ]);
+      const me = ledger[0];
+      return NextResponse.json({
+        currency: (row?.currency as string | undefined) ?? 'DZD',
+        owed_cents: me?.owed_cents ?? 0,
+        paid_cents: me?.paid_cents ?? 0,
+        balance_cents: me?.balance_cents ?? 0,
+        visits: (me?.history ?? []).map((v) => ({
+          id: v.id,
+          startsAt: v.starts_at,
+          status: v.status,
+          service: v.service,
+          doctor: v.doctor,
+          owed_cents: v.owed_cents,
+          paid_cents: v.paid_cents,
+          balance_cents: v.balance_cents,
+        })),
+      }, { headers: noStore });
     }
 
     if (b.action === 'history') {
