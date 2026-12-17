@@ -20,6 +20,7 @@ export interface ClinicSettings {
     showNotes: boolean;
     minLeadMinutes: number; // 0 to 1440
     maxDaysAhead: number; // 1 to 365
+    calendarReminders: boolean; // patients may add their visit to their calendar with reminders
   };
   reception: {
     showPatientPhone: boolean;
@@ -51,6 +52,7 @@ export const DEFAULT_SETTINGS: ClinicSettings = {
     showNotes: true,
     minLeadMinutes: 30,
     maxDaysAhead: 60,
+    calendarReminders: true,
   },
   reception: {
     showPatientPhone: true,
@@ -99,6 +101,7 @@ export function sanitizeSettings(input: unknown): ClinicSettings {
       showNotes: bool(booking.showNotes, d.booking.showNotes),
       minLeadMinutes: int(booking.minLeadMinutes, d.booking.minLeadMinutes, 0, 1440),
       maxDaysAhead: int(booking.maxDaysAhead, d.booking.maxDaysAhead, 1, 365),
+      calendarReminders: bool(booking.calendarReminders, d.booking.calendarReminders),
     },
     reception: {
       showPatientPhone: bool(reception.showPatientPhone, d.reception.showPatientPhone),

@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { LayoutDashboard, Receipt, Building2, Settings, Tv, Stethoscope, LogOut, MonitorSmartphone, History, Users } from 'lucide-react';
+import { LayoutDashboard, Receipt, Building2, Settings, Tv, Stethoscope, LogOut, MonitorSmartphone, History, Users, Archive } from 'lucide-react';
 import { StaffSignIn } from './staff-sign-in';
 import { readSession, signOut, staffFetch } from '@/lib/staff-session';
 import { useI18n } from './i18n-provider';
 import LocaleSwitcher from './locale-switcher';
 import type { MessageKey } from '@/lib/i18n/messages';
 
-export type AdminSection = 'overview' | 'visits' | 'patients' | 'clinic' | 'catalogue' | 'activity' | 'settings';
+export type AdminSection = 'overview' | 'visits' | 'patients' | 'clinic' | 'catalogue' | 'activity' | 'settings' | 'backup';
 
 const NAV: { key: AdminSection; labelKey: MessageKey; href: (s: string) => string; icon: typeof LayoutDashboard }[] = [
   { key: 'overview', labelKey: 'admin.nav.overview', href: (s) => `/admin/dashboard?clinic=${s}`, icon: LayoutDashboard },
@@ -19,6 +19,7 @@ const NAV: { key: AdminSection; labelKey: MessageKey; href: (s: string) => strin
   { key: 'catalogue', labelKey: 'admin.nav.catalogue', href: (s) => `/admin/catalogue?clinic=${s}`, icon: Stethoscope },
   { key: 'activity', labelKey: 'admin.nav.activity', href: (s) => `/admin/activity?clinic=${s}`, icon: History },
   { key: 'settings', labelKey: 'admin.nav.settings', href: (s) => `/admin/settings?clinic=${s}`, icon: Settings },
+  { key: 'backup', labelKey: 'admin.nav.backup', href: (s) => `/admin/backup?clinic=${s}`, icon: Archive },
 ];
 
 const MANAGER_ROLES = ['owner', 'admin'];

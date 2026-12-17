@@ -3,7 +3,7 @@ import Link from 'next/link';
 const SLUG = 'atlas-polyclinic';
 
 const screens = [
-  { href: `/book/${SLUG}`, title: 'Patient booking', note: 'Service, doctor and time, then WhatsApp code' },
+  { href: `/book/${SLUG}`, title: 'Patient booking', note: 'Service, doctor and time, then SMS code' },
   { href: `/dashboard/reception?clinic=${SLUG}`, title: 'Reception command center', note: 'Timeline, walk-ins, live queue (needs staff token)' },
   { href: `/dashboard/doctor?clinic=${SLUG}&doctor=00000000-0000-4000-8000-0000000000a1`, title: 'Doctor workspace', note: 'Call next patient (needs staff token)' },
   { href: `/tv/${SLUG}`, title: 'Lobby TV', note: 'Full-screen, anonymised, polled every 4 seconds' },

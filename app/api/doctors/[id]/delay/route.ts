@@ -6,7 +6,7 @@ import { broadcastDelay } from '@/lib/bookings';
 
 export const dynamic = 'force-dynamic';
 
-/** "Broadcast Delay (+15m / +30m)": WhatsApp notice to every patient still scheduled today. */
+/** "Broadcast Delay (+15m / +30m)": SMS or email notice to every patient still scheduled today. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireStaff(req, RECEPTION);
   if (denied) return denied;

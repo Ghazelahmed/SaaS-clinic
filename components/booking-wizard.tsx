@@ -9,9 +9,11 @@ import type { MessageKey } from '@/lib/i18n/messages';
 import LocaleSwitcher from './locale-switcher';
 import { localName } from '@/lib/localized';
 import { useI18n } from './i18n-provider';
+import { REMINDER_KEY, REMINDER_OPTIONS, type ReminderMinutes } from '@/lib/calendar-reminders';
 
 interface Catalogue {
-  booking: { showPrices: boolean; showDuration: boolean; showDoctorRoom: boolean; showNotes: boolean; minLeadMinutes: number; maxDaysAhead: number };
+  booking: { showPrices: boolean;
+    calendarReminders?: boolean; showDuration: boolean; showDoctorRoom: boolean; showNotes: boolean; minLeadMinutes: number; maxDaysAhead: number };
   clinic: { id: string; slug: string; name: string; timezone: string; phone: string | null };
   departments: { id: string; name: string; name_fr?: string | null; name_ar?: string | null; code: string }[];
   doctors: { id: string; department_id: string; full_name: string; room: string | null; slot_minutes: number }[];
@@ -74,6 +76,7 @@ export default function BookingWizard({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Booked | null>(null);
   const [icsUrl, setIcsUrl] = useState<string | null>(null);
+  const [reminder, setReminder] = useState<ReminderMinutes>(60);
 
   const phone = useMemo(() => country + nationalNumber.replace(/\D/g, '').replace(/^0+/, ''), [country, nationalNumber]);
 
@@ -125,7 +128,21 @@ export default function BookingWizard({ slug }: { slug: string }) {
       .finally(() => setSlotsLoading(false));
   }, [catalogue, slug, doctorId, serviceId, date, refreshKey]);
 
-  useEffect(() => () => { if (icsUrl) URL.revokeObjectURL(icsUrl); }, [icsUrl]);
+  // The calendar file is rebuilt whenever the reminder choice changes.
+  useEffect(() => {
+    if (!result) return;
+    const url = URL.createObjectURL(new Blob([buildIcs({
+      uid: result.appointmentId,
+      startsAt: result.startsAt,
+      endsAt: result.endsAt,
+      summary: t('booking.with', { service: result.serviceName, doctor: result.doctorName }),
+      location: catalogue?.clinic.name,
+      alarmText: t('booking.calendarAlarm'),
+      alarms: [reminder],
+    })], { type: 'text/calendar' }));
+    setIcsUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [result, reminder, catalogue, t]);
 
   async function requestCode() {
     setFormError(null);
@@ -181,14 +198,6 @@ export default function BookingWizard({ slug }: { slug: string }) {
         doctorName: d.doctorName, serviceName: d.serviceName, timezone: d.timezone,
       };
       setResult(next);
-      setIcsUrl(URL.createObjectURL(new Blob([buildIcs({
-        uid: next.appointmentId,
-        startsAt: next.startsAt,
-        endsAt: next.endsAt,
-        summary: t('booking.with', { service: next.serviceName, doctor: next.doctorName }),
-        location: catalogue.clinic.name,
-        alarmText: t('booking.calendarAlarm'),
-      })], { type: 'text/calendar' })));
       setOtp(null);
       setStep(4);
     } catch {
@@ -407,11 +416,19 @@ export default function BookingWizard({ slug }: { slug: string }) {
               <p className="tabular font-medium">{fmtWhen(result.startsAt, result.timezone)}</p>
               <p className="mt-2 text-sm text-slate-500">{t('booking.confirmationNote')}</p>
             </div>
-            <div className="flex flex-wrap justify-center gap-3">
-              <a href={icsUrl ?? '#'} download={`appointment-${result.appointmentId.slice(0, 8)}.ics`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-medium hover:bg-slate-50">
-                <Download size={16} /> {t('booking.addCalendar')}
-              </a>
-            </div>
+            {catalogue?.booking.calendarReminders !== false && (
+              <div className="flex flex-col items-center gap-3">
+                <label className="flex flex-wrap items-center justify-center gap-2 text-sm text-slate-600">{t('booking.remind')}
+                  <select value={reminder} onChange={(e) => setReminder(Number(e.target.value) as ReminderMinutes)}
+                    className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+                    {REMINDER_OPTIONS.map((m) => <option key={m} value={m}>{t(REMINDER_KEY[m])}</option>)}
+                  </select>
+                </label>
+                <a href={icsUrl ?? '#'} download={`appointment-${result.appointmentId.slice(0, 8)}.ics`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-medium hover:bg-slate-50">
+                  <Download size={16} /> {t('booking.addCalendar')}
+                </a>
+              </div>
+            )}
           </div>
         )}
       </section>

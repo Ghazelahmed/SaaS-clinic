@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.CRON_SECRET = 'test-cron-secret-123456';
-process.env.WHATSAPP_APP_SECRET = 'test-app-secret';
 
 const base = 'http://localhost:3000';
 const json = (path: string, method: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -38,11 +37,9 @@ test('admin dashboard and catalogue refuse a request with no sign-in', async () 
   assert.equal((await cat.GET(json('/api/admin/catalogue?clinic=x', 'GET'))).status, 401);
 });
 
-test('reminder and daily-summary cron jobs refuse a wrong secret', async () => {
-  const reminders = await import('../app/api/cron/reminders/route');
+test('daily-summary cron job refuses a wrong secret', async () => {
   const summary = await import('../app/api/cron/daily-summary/route');
   const wrong = { headers: { authorization: 'Bearer nope' } };
-  assert.equal((await reminders.GET(new Request(base + '/api/cron/reminders', wrong))).status, 401);
   assert.equal((await summary.GET(new Request(base + '/api/cron/daily-summary', wrong))).status, 401);
   assert.equal((await summary.GET(new Request(base + '/api/cron/daily-summary'))).status, 401);
 });
@@ -56,10 +53,4 @@ test('cron jobs say so when the secret is not configured', async () => {
   } finally {
     process.env.CRON_SECRET = secret;
   }
-});
-
-test('WhatsApp webhook refuses a payload without a valid signature', async () => {
-  const hook = await import('../app/api/webhooks/whatsapp/route');
-  const res = await hook.POST(json('/api/webhooks/whatsapp', 'POST', { entry: [] }, { 'x-hub-signature-256': 'sha256=bad' }));
-  assert.equal(res.status, 401);
 });

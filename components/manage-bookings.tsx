@@ -4,9 +4,13 @@ import { useState } from 'react';
 import { normalizePhone } from '@/lib/phone';
 import LocaleSwitcher from './locale-switcher';
 import { localName } from '@/lib/localized';
+import { REMINDER_KEY, REMINDER_OPTIONS, type ReminderMinutes } from '@/lib/calendar-reminders';
 import { useI18n } from './i18n-provider';
 
 interface Visit { id: string; startsAt: string; service: string; service_fr?: string | null; service_ar?: string | null; doctor: string; cancelable: boolean; changeable: boolean }
+interface CalendarState {
+  enabled: boolean; reminderMinutes: ReminderMinutes; feedUrl: string; subscribeUrl: string;
+}
 interface BalanceView {
   currency: string; owed_cents: number; paid_cents: number; balance_cents: number;
   visits: { id: string; startsAt: string; status: string; service: string; service_fr?: string | null; service_ar?: string | null; doctor: string; owed_cents: number; paid_cents: number; balance_cents: number }[];
@@ -32,8 +36,24 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
   const [freeSlots, setFreeSlots] = useState<string[]>([]);
   const [past, setPast] = useState<PastVisit[]>([]);
   const [balance, setBalance] = useState<BalanceView | null>(null);
+  const [cal, setCal] = useState<CalendarState | null>(null);
 
   const cleanPhone = () => normalizePhone(phone) ?? phone;
+
+  async function loadCalendar() {
+    const res = await post('/api/my-bookings', { action: 'calendar', clinic: clinicSlug, patientPhone: cleanPhone(), otpToken: token, otpCode: code });
+    if (res.ok) setCal(res.j as CalendarState);
+  }
+
+  async function saveReminder() {
+    if (!cal) return;
+    setBusy(true); setMsg(null);
+    const res = await post('/api/my-bookings', { action: 'set-reminder', minutes: cal.reminderMinutes, clinic: clinicSlug, patientPhone: cleanPhone(), otpToken: token, otpCode: code });
+    setBusy(false);
+    if (!res.ok) { setMsg({ kind: 'err', text: res.j.message ?? t('manage.errLoad') }); return; }
+    setCal(res.j as CalendarState);
+    setMsg({ kind: 'ok', text: t('manage.calSaved') });
+  }
 
   // Patient's own balance. Positive means they owe the clinic; negative means the clinic owes them.
   async function loadBalance() {
@@ -72,6 +92,7 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
     setCutoff(res.j.cutoffHours ?? 3);
     const history = await post('/api/my-bookings', { action: 'history', clinic: clinicSlug, patientPhone: cleanPhone(), otpToken: token, otpCode: code });
     setPast(history.ok ? (history.j.visits ?? []) : []);
+    await loadCalendar();
     setStep('visits');
   }
 
@@ -197,6 +218,23 @@ export default function ManageBookings({ clinicSlug }: { clinicSlug: string }) {
               )}
             </div>
           ))}
+          {cal?.enabled && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+              <h2 className="font-semibold text-navy">{t('manage.calTitle')}</h2>
+              <p className="mt-1 text-xs text-slate-500">{t('manage.calHelp')}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <select value={cal.reminderMinutes} disabled={busy}
+                  onChange={(e) => setCal({ ...cal, reminderMinutes: Number(e.target.value) as ReminderMinutes })}
+                  className="rounded-lg border border-slate-300 px-2 py-1.5">
+                  {REMINDER_OPTIONS.map((m) => <option key={m} value={m}>{t(REMINDER_KEY[m])}</option>)}
+                </select>
+                <button type="button" disabled={busy} onClick={saveReminder}
+                  className="rounded-xl border border-brand px-3 py-1.5 text-brand disabled:opacity-60">{t('manage.calSave')}</button>
+                <a href={cal.subscribeUrl} className="rounded-xl bg-brand px-3 py-1.5 text-white">{t('manage.calSubscribe')}</a>
+              </div>
+            </section>
+          )}
+
           <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold text-navy">{t('manage.balanceTitle')}</h2>

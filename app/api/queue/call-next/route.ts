@@ -6,7 +6,7 @@ import { callNextForDoctor } from '@/lib/queue';
 
 export const dynamic = 'force-dynamic';
 
-/** Doctor workspace: "Call Next Patient". Updates the lobby TV and sends the WhatsApp alert. */
+/** Doctor workspace: "Call Next Patient". Updates the lobby TV. */
 export async function POST(req: Request) {
   const denied = await requireStaff(req, ALL_STAFF);
   if (denied) return denied;

@@ -2,7 +2,7 @@ import { normalizePhone } from '@/lib/phone';
 import 'server-only';
 import { db } from './supabase';
 import { computeSlots, type WorkingHours } from './slots';
-import { dispatch, WA_TEMPLATES } from './notify';
+import { dispatch } from './notify';
 import { todayIn, isValidDateString, zonedToUtc } from './time';
 import { localDay } from './wa-window';
 import { sanitizeSettings } from './settings';
@@ -133,9 +133,8 @@ export async function createBooking(input: NewBooking) {
     clinicId: input.clinicId,
     appointmentId: appt.id,
     template: 'booking_confirmation',
-    waTemplate: { name: WA_TEMPLATES.confirmation, lang: input.locale ?? 'en', params: [appt.patient_name, service.name, doctor.full_name, when, clinic.name] },
     phone: appt.patient_phone,
-    text: `Hi ${appt.patient_name}, your appointment with ${doctor.full_name} at ${clinic.name} is set for ${when} (${service.name}). We will send a reminder on the day of your visit so you can confirm, cancel or change it.`,
+    text: `Hi ${appt.patient_name}, your appointment with ${doctor.full_name} at ${clinic.name} is set for ${when} (${service.name}). Add it to your calendar to get a reminder. You can change or cancel it on the booking page.`,
   });
 
   return { ...appt, doctorName: doctor.full_name, serviceName: service.name, timezone: clinic.timezone };
@@ -203,7 +202,6 @@ export async function rescheduleAppointment(clinicId: string, appointmentId: str
   const when = formatWhen(updated.starts_at, clinic.timezone);
   await dispatch({
     clinicId, appointmentId, template: 'visit_rescheduled',
-    waTemplate: { name: WA_TEMPLATES.confirmation, lang: appt.locale ?? 'en', params: [appt.patient_name, service.name, doctor.full_name, when, clinic.name] },
     phone: appt.patient_phone,
     text: `Hi ${appt.patient_name}, your appointment with ${doctor.full_name} at ${clinic.name} has moved to ${when}.`,
   });
@@ -240,6 +238,12 @@ async function getClinicBySlugById(clinicId: string) {
   return data;
 }
 
+/** Link the patient taps to claim an offered slot. The offer expires after WAITLIST_OFFER_MINUTES. */
+function claimUrl(clinicId: string, waitlistId: string): string {
+  const base = process.env.NEXT_PUBLIC_APP_URL ?? '';
+  return `${base}/api/waitlist/claim?clinic=${encodeURIComponent(clinicId)}&id=${encodeURIComponent(waitlistId)}`;
+}
+
 async function offerFreedSlot(args: {
   clinicId: string; doctorId: string; serviceId: string; date: string; startsAt: string; timezone: string;
 }): Promise<number> {
@@ -271,10 +275,8 @@ async function offerFreedSlot(args: {
       clinicId: args.clinicId,
       waitlistId: w.id,
       template: 'waitlist_offer',
-      waTemplate: { name: WA_TEMPLATES.waitlist, lang: w.locale ?? 'en', params: [w.patient_name, clinic?.name ?? 'the clinic', when, String(WAITLIST_OFFER_MINUTES)] },
       phone: w.patient_phone,
-      text: `Hi ${w.patient_name}, a slot opened at ${clinic?.name ?? 'the clinic'} on ${when}. Tap below to claim it within ${WAITLIST_OFFER_MINUTES} minutes.`,
-      buttons: [{ id: `CLAIM:${w.id}`, title: 'Claim slot' }],
+      text: `Hi ${w.patient_name}, a slot opened at ${clinic?.name ?? 'the clinic'} on ${when}. Open this link within ${WAITLIST_OFFER_MINUTES} minutes to claim it: ${claimUrl(args.clinicId, w.id)}`,
     });
     offered++;
   }
@@ -354,7 +356,6 @@ export async function broadcastDelay(clinicId: string, doctorId: string, minutes
   for (const a of rows ?? []) {
     await dispatch({
       clinicId, appointmentId: a.id, template: 'delay_notice', phone: a.patient_phone,
-      waTemplate: { name: WA_TEMPLATES.delay, lang: a.locale ?? 'en', params: [a.patient_name, doctor?.full_name ?? 'your doctor', String(minutes)] },
       text: `Hi ${a.patient_name}, ${doctor?.full_name ?? 'your doctor'} is running about ${minutes} minutes behind today. Thank you for your patience.`,
     });
     sent++;

@@ -153,6 +153,7 @@ export default function AdminSettings({ slug }: { slug: string }) {
         <Toggle label={t('admin.set.bkDuration')} checked={s.booking.showDuration} onChange={(v) => setField('booking', 'showDuration', v)} />
         <Toggle label={t('admin.set.bkRoom')} checked={s.booking.showDoctorRoom} onChange={(v) => setField('booking', 'showDoctorRoom', v)} />
         <Toggle label={t('admin.set.bkNotes')} checked={s.booking.showNotes} onChange={(v) => setField('booking', 'showNotes', v)} />
+        <Toggle label={t('admin.set.bkCalendar')} checked={s.booking.calendarReminders} onChange={(v) => setField('booking', 'calendarReminders', v)} />
         <div className="grid gap-4 py-2.5 sm:grid-cols-2">
           <Select label={t('admin.set.bkNotice')} value={s.booking.minLeadMinutes} options={[0, 15, 30, 60, 120, 240]} onChange={(v) => setField('booking', 'minLeadMinutes', v)} />
           <Select label={t('admin.set.bkAhead')} value={s.booking.maxDaysAhead} options={[7, 14, 30, 60, 90, 180]} onChange={(v) => setField('booking', 'maxDaysAhead', v)} />

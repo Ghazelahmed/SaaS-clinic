@@ -5,6 +5,9 @@ import { db, getClinicBySlug } from '@/lib/supabase';
 import { BookingError, cancelAppointment, freeSlotsForVisit, rescheduleAppointment } from '@/lib/bookings';
 import { checkOtp } from '@/lib/otp';
 import { buildPatientLedger } from '@/lib/patient-ledger';
+import { getFeed, setFeedReminder } from '@/lib/calendar-feed';
+import { isReminderMinutes } from '@/lib/calendar-reminders';
+import { sanitizeSettings } from '@/lib/settings';
 import { isBeyondChangeCutoff, isWithinReplyWindow, REPLY_CUTOFF_HOURS } from '@/lib/wa-window';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +20,7 @@ function one<T>(v: T | T[] | null | undefined): T | undefined {
 /**
  * Patients manage their own upcoming visits. Every call is verified with a code sent to the phone.
  * action "list": upcoming visits for the phone.
- * action "cancel": cancels one visit, only inside the same window as WhatsApp (visit day, until 3 hours before).
+ * action "cancel": cancels one visit, only on the visit day, until 3 hours before.
  */
 export async function POST(req: Request) {
   try {
@@ -80,6 +83,25 @@ export async function POST(req: Request) {
       }
       const { offered } = await cancelAppointment(clinic.id, id);
       return NextResponse.json({ canceled: true, offered }, { headers: noStore });
+    }
+
+    if (b.action === 'calendar' || b.action === 'set-reminder') {
+      // Calendar subscription for this patient. "set-reminder" changes how long before each visit they are reminded.
+      if (b.action === 'set-reminder' && !isReminderMinutes(b.minutes)) {
+        return NextResponse.json({ error: 'invalid', message: 'Choose a reminder time from the list' }, { status: 400, headers: noStore });
+      }
+      const feed = b.action === 'set-reminder'
+        ? await setFeedReminder(clinic.id, phone, b.minutes)
+        : await getFeed(clinic.id, phone);
+      const { data: row } = await db().from('clinics').select('settings').eq('id', clinic.id).single();
+      const enabled = sanitizeSettings(row?.settings).booking.calendarReminders;
+      const origin = new URL(req.url).origin;
+      return NextResponse.json({
+        enabled,
+        reminderMinutes: feed.reminder_minutes,
+        feedUrl: `${origin}/api/calendar/${feed.token}`,
+        subscribeUrl: `${origin.replace(/^https?:/, 'webcal:')}/api/calendar/${feed.token}`,
+      }, { headers: noStore });
     }
 
     if (b.action === 'balance') {

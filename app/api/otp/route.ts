@@ -20,7 +20,7 @@ function clientIp(req: Request): string {
 
 /**
  * Sends a 4-digit verification code.
- * Production: the code goes only to the patient, by WhatsApp (approved template) or SMS. If neither
+ * Production: the code goes only to the patient, by SMS. If it cannot be delivered
  * delivers, the request fails with 503 and no token is issued.
  * Development: the code is also returned so the booking modal can show it.
  */
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
 
     if (process.env.NODE_ENV === 'production') {
       const lang = isLocale(body.locale) ? body.locale : 'en';
-      const channel = await sendOtp(phone, code, lang);
+      const channel = await sendOtp(phone, code);
       if (!channel && !showCodeOnScreen()) {
         return NextResponse.json(
           { error: 'otp_unavailable', message: 'We could not send the code. Please try again shortly.' },
